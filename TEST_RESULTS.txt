@@ -1,14 +1,180 @@
-test_agent_isolation (test_cognition.CognitionTests.test_agent_isolation) ... ok
-test_experience_changes_choice (test_cognition.CognitionTests.test_experience_changes_choice) ... ok
-test_http_round_trip (test_cognition.CognitionTests.test_http_round_trip) ... 127.0.0.1 - - [28/Nov/2026 01:00:14] "GET /health HTTP/1.1" 200 -
-127.0.0.1 - - [28/Nov/2026 01:00:14] "POST /observe HTTP/1.1" 200 -
-127.0.0.1 - - [28/Nov/2026 01:00:14] "GET /memory?agent=echo-01 HTTP/1.1" 200 -
-ok
-test_invalid_needs (test_cognition.CognitionTests.test_invalid_needs) ... ok
-test_persistence_and_idempotency (test_cognition.CognitionTests.test_persistence_and_idempotency) ... ok
-test_thirst_priority (test_cognition.CognitionTests.test_thirst_priority) ... ok
+﻿Project ECHO test transcript - 2026-11-27 23:10
+Godot: 4.7.2.stable.official.ed1daf0bf
+Python: Python 3.14.3
 
-----------------------------------------------------------------------
-Ran 6 tests in 0.567s
+== 1. Python unit tests ==
+  test_affordance_prefers_shelter (test_cognition.CognitionTests.test_affordance_prefers_shelter) ... ok
+  test_agent_isolation (test_cognition.CognitionTests.test_agent_isolation) ... ok
+  test_bad_affordance_is_neutralised (test_cognition.CognitionTests.test_bad_affordance_is_neutralised) ... ok
+  test_critical_thirst_beats_nearby_curiosity (test_cognition.CognitionTests.test_critical_thirst_beats_nearby_curiosity) ... ok
+  test_experience_changes_choice (test_cognition.CognitionTests.test_experience_changes_choice) ... ok
+  ok
+  test_inspect_and_gather_actions (test_cognition.CognitionTests.test_inspect_and_gather_actions) ... ok
+  test_invalid_needs (test_cognition.CognitionTests.test_invalid_needs) ... ok
+  test_memories_do_not_bias_preference (test_cognition.CognitionTests.test_memories_do_not_bias_preference) ... ok
+  test_memory_counts_and_notes (test_cognition.CognitionTests.test_memory_counts_and_notes) ... ok
+  test_persistence_and_idempotency (test_cognition.CognitionTests.test_persistence_and_idempotency) ... ok
+  test_search_driven_by_unmet_need (test_cognition.CognitionTests.test_search_driven_by_unmet_need) ... ok
+  test_thirst_priority (test_cognition.CognitionTests.test_thirst_priority) ... ok
+  ----------------------------------------------------------------------
+  Ran 13 tests in 0.790s
+  OK
 
-OK
+== 2. Godot scenario tests, offline, 60 sim-minute survival ==
+  PASS  layout is deterministic for a seed  — 136 objects
+  PASS  object ids are unique
+  PASS  habitat contains trees, bushes, rocks, shelter  — { "shelter": 1, "tree": 94, "berry_bush": 21, "rock": 20 }
+  PASS  habitat has ponds, paths and flowers  — 4 ponds, 100 path tiles, 438 decor
+  PASS  all interactables expose the metadata contract
+  PASS  most interactables are reachable from spawn  — 100.0% (140/140)
+  PASS  ponds are solid deep water with walkable shore cells  — 4 ponds
+  PASS  berry bush depletes after its capacity is consumed  — quantity 0.00
+  PASS  depleted bush refuses eating
+  PASS  depleted bush changes appearance
+  PASS  berries regrow (~1 per 30 s)  — quantity 1.03
+  PASS  harvested tree becomes a stump but still blocks
+  PASS  cannot place a bush in open water
+  PASS  observer can place food sources
+  PASS  placed object is not known before perception
+  PASS  nearby placed object is perceived normally
+  PASS  distant placed object stays unknown
+  PASS  observer can introduce a pond on valid land
+  PASS  pond placement over existing water is rejected
+  PASS  local policy eats when hungry and drink is gated  — Local policy: eat urgency 118, distance 2, experience +0.0
+  PASS  local policy learns from failed outcomes
+  PASS  unoffered Python action is rejected and falls back locally
+  PASS  offered Python action is accepted
+  PASS  response with wrong request id is rejected
+  PASS  world save writes atomically
+  PASS  needs persist
+  PASS  spatial memory persists  — 17 known
+  PASS  position persists
+  PASS  unsent events persist  — 31 queued
+  PASS  resource state persists by id
+  PASS  observer-placed objects persist
+  PASS  elapsed time persists
+    survival: 00:59:59 sim, outcomes { "inspect:true": 87, "rest:true": 254, "drink:true": 141, "eat:true": 113, "gather:true": 43, "explore:true": 37 }
+    peaks: hunger 50 thirst 50 min energy 82; explored 0% -> 81%; regions ["spawn_clearing", "wilds", "whispering_woods", "mirror_pond", "far_grove", "berry_meadow", "reed_pond"]
+    animations: ["idle", "walk", "interact", "rest", "drink", "gather_food", "eat", "gather_wood", "idle_wood→idle", "walk_wood→walk", "gather_stone"]
+    cognition: 0 python / 676 local decisions, status 'disabled (offline mode)', 829 events queued
+  PASS  agent never enters an obstacle cell  — 0 frames
+  PASS  agent never teleports  — max step 20.0 px (limit 21.0)
+  PASS  hunger kept below starvation  — peak 50
+  PASS  thirst kept below dehydration  — peak 50
+  PASS  energy never exhausted  — min 82
+  PASS  autonomously ate and drank
+  PASS  explored beyond spawn  — 7 regions
+  PASS  formed discovery memories
+  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "rest", "drink", "gather_food", "eat", "gather_wood", "idle_wood→idle", "walk_wood→walk", "gather_stone"]
+  SUMMARY {"failed":0,"total":41}
+
+== 3. Godot scenario tests with Python online throughout (4 sim-minutes) ==
+  PASS  layout is deterministic for a seed  — 136 objects
+  PASS  object ids are unique
+  PASS  habitat contains trees, bushes, rocks, shelter  — { "shelter": 1, "tree": 94, "berry_bush": 21, "rock": 20 }
+  PASS  habitat has ponds, paths and flowers  — 4 ponds, 100 path tiles, 438 decor
+  PASS  all interactables expose the metadata contract
+  PASS  most interactables are reachable from spawn  — 100.0% (140/140)
+  PASS  ponds are solid deep water with walkable shore cells  — 4 ponds
+  PASS  berry bush depletes after its capacity is consumed  — quantity 0.00
+  PASS  depleted bush refuses eating
+  PASS  depleted bush changes appearance
+  PASS  berries regrow (~1 per 30 s)  — quantity 1.03
+  PASS  harvested tree becomes a stump but still blocks
+  PASS  cannot place a bush in open water
+  PASS  observer can place food sources
+  PASS  placed object is not known before perception
+  PASS  nearby placed object is perceived normally
+  PASS  distant placed object stays unknown
+  PASS  observer can introduce a pond on valid land
+  PASS  pond placement over existing water is rejected
+  PASS  local policy eats when hungry and drink is gated  — Local policy: eat urgency 118, distance 2, experience +0.0
+  PASS  local policy learns from failed outcomes
+  PASS  unoffered Python action is rejected and falls back locally
+  PASS  offered Python action is accepted
+  PASS  response with wrong request id is rejected
+  PASS  world save writes atomically
+  PASS  needs persist
+  PASS  spatial memory persists  — 15 known
+  PASS  position persists
+  PASS  unsent events persist  — 0 queued
+  PASS  resource state persists by id
+  PASS  observer-placed objects persist
+  PASS  elapsed time persists
+    survival: 00:03:59 sim, outcomes { "inspect:true": 12, "drink:true": 5, "rest:true": 3, "eat:true": 4 }
+    peaks: hunger 66 thirst 58 min energy 66; explored 0% -> 28%; regions ["spawn_clearing", "wilds", "whispering_woods"]
+    animations: ["idle", "walk", "interact", "drink", "rest", "gather_food", "eat"]
+    cognition: 25 python / 0 local decisions, status 'online', 1 events queued
+  PASS  agent never enters an obstacle cell  — 0 frames
+  PASS  agent never teleports  — max step 20.0 px (limit 21.0)
+  PASS  hunger kept below starvation  — peak 66
+  PASS  thirst kept below dehydration  — peak 58
+  PASS  energy never exhausted  — min 66
+  PASS  autonomously ate and drank
+  PASS  explored beyond spawn  — 3 regions
+  PASS  formed discovery memories
+  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "drink", "rest", "gather_food", "eat"]
+  PASS  decisions came from Python while online  — 25 remote / 0 local
+  PASS  Python acknowledged queued events  — 1 queued
+  SUMMARY {"failed":0,"total":43}
+  SQLite after run: {"episodes":87,"places":33,"decisions":34,"observations":34}
+  Sample persisted memories:
+    [outcome] inspect wilds/bush-03: Inspected a berry bush closely
+    [outcome] eat wilds/bush-03: Ate berries from a berry bush
+    [memory] discover wilds/tree-06: Discovered a tree in the wilds
+    [outcome] drink spawn_clearing/pond: Drank from a pond
+    [memory] discover wilds/bush-03: Discovered a berry bush in the wilds
+
+== 4. SQLite persistence across a service restart ==
+  counts after restart: {"episodes":87,"places":33,"decisions":34,"observations":34} (expected equal to the counts above)
+
+== 5. Python killed mid-run (60 sim-minutes) ==
+  Python service stopped 6 s into the run
+  PASS  layout is deterministic for a seed  — 136 objects
+  PASS  object ids are unique
+  PASS  habitat contains trees, bushes, rocks, shelter  — { "shelter": 1, "tree": 94, "berry_bush": 21, "rock": 20 }
+  PASS  habitat has ponds, paths and flowers  — 4 ponds, 100 path tiles, 438 decor
+  PASS  all interactables expose the metadata contract
+  PASS  most interactables are reachable from spawn  — 100.0% (140/140)
+  PASS  ponds are solid deep water with walkable shore cells  — 4 ponds
+  PASS  berry bush depletes after its capacity is consumed  — quantity 0.00
+  PASS  depleted bush refuses eating
+  PASS  depleted bush changes appearance
+  PASS  berries regrow (~1 per 30 s)  — quantity 1.03
+  PASS  harvested tree becomes a stump but still blocks
+  PASS  cannot place a bush in open water
+  PASS  observer can place food sources
+  PASS  placed object is not known before perception
+  PASS  nearby placed object is perceived normally
+  PASS  distant placed object stays unknown
+  PASS  observer can introduce a pond on valid land
+  PASS  pond placement over existing water is rejected
+  PASS  local policy eats when hungry and drink is gated  — Local policy: eat urgency 118, distance 2, experience +0.0
+  PASS  local policy learns from failed outcomes
+  PASS  unoffered Python action is rejected and falls back locally
+  PASS  offered Python action is accepted
+  PASS  response with wrong request id is rejected
+  PASS  world save writes atomically
+  PASS  needs persist
+  PASS  spatial memory persists  — 16 known
+  PASS  position persists
+  PASS  unsent events persist  — 1 queued
+  PASS  resource state persists by id
+  PASS  observer-placed objects persist
+  PASS  elapsed time persists
+    survival: 00:59:59 sim, outcomes { "inspect:true": 88, "drink:true": 115, "rest:true": 155, "eat:true": 97, "explore:true": 33, "gather:true": 55 }
+    peaks: hunger 63 thirst 65 min energy 58; explored 0% -> 88%; regions ["spawn_clearing", "wilds", "whispering_woods", "reed_pond", "mirror_pond", "berry_meadow", "far_grove"]
+    animations: ["idle", "walk", "interact", "drink", "rest", "gather_food", "eat", "gather_wood", "idle_wood→idle", "walk_wood→walk", "gather_stone"]
+    cognition: 121 python / 423 local decisions, status 'offline - local fallback', 506 events queued
+  PASS  agent never enters an obstacle cell  — 0 frames
+  PASS  agent never teleports  — max step 20.0 px (limit 21.0)
+  PASS  hunger kept below starvation  — peak 63
+  PASS  thirst kept below dehydration  — peak 65
+  PASS  energy never exhausted  — min 58
+  PASS  autonomously ate and drank
+  PASS  explored beyond spawn  — 7 regions
+  PASS  formed discovery memories
+  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "drink", "rest", "gather_food", "eat", "gather_wood", "idle_wood→idle", "walk_wood→walk", "gather_stone"]
+  SUMMARY {"failed":0,"total":41}
+
+Transcript files: C:\Users\jmill\AppData\Local\Temp\echo-tests-6fef5530

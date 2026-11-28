@@ -103,5 +103,3 @@ func _draw() -> void:
 		draw_rect(rect, Color(0.4, 1, 0.6, 0.9) if ok else Color(1, 0.3, 0.3, 0.9), false, 2.0)
 		if not ok:
 			draw_string(ThemeDB.fallback_font, rect.position + Vector2(0, -8), str(tools.hover_valid.get("reason", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 0.6, 0.6))
-	if world.is_paused():
-		pass

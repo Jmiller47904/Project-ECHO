@@ -136,7 +136,7 @@ func _build() -> void:
 
 	var title := _label("PROJECT ECHO", 18, C_ACCENT)
 	col.add_child(title)
-	col.add_child(_label("Artificial life observatory · v0.2.0", 11, C_MUTED))
+	col.add_child(_label("Artificial life observatory · v%s" % ProjectSettings.get_setting("application/config/version", "?"), 11, C_MUTED))
 	var sep := HSeparator.new()
 	sep.add_theme_stylebox_override("separator", _line_style())
 	col.add_child(sep)

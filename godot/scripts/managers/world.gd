@@ -74,6 +74,16 @@ func _ready() -> void:
 		agent.needs.load_values({"hunger": sn[0], "thirst": sn[1], "energy": sn[2], "curiosity": sn[3]})
 	set_speed(float(config.speed))
 	log_line("Simulation initialized — %d objects, %d regions" % [_list.size(), layout.regions.size()])
+	if config.has("screenshot"):
+		_capture_and_quit(str(config.screenshot))
+
+
+## Development aid: renders a few seconds, saves the frame to `path`, quits.
+func _capture_and_quit(path: String) -> void:
+	await get_tree().create_timer(4.0, true, false, true).timeout
+	var img := get_viewport().get_texture().get_image()
+	print("Screenshot ", path, " -> ", img.save_png(path))
+	get_tree().quit()
 
 
 func _parse_args() -> void:
@@ -89,6 +99,7 @@ func _parse_args() -> void:
 			"seed": config.seed = int(v)
 			"python": config.python = v
 			"speed": config.speed = float(v)
+			"screenshot": config["screenshot"] = v
 			"start-needs":
 				var parts := v.split(",")
 				if parts.size() == 4:
