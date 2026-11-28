@@ -1,0 +1,14 @@
+test_agent_isolation (test_cognition.CognitionTests.test_agent_isolation) ... ok
+test_experience_changes_choice (test_cognition.CognitionTests.test_experience_changes_choice) ... ok
+test_http_round_trip (test_cognition.CognitionTests.test_http_round_trip) ... 127.0.0.1 - - [28/Nov/2026 01:00:14] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [28/Nov/2026 01:00:14] "POST /observe HTTP/1.1" 200 -
+127.0.0.1 - - [28/Nov/2026 01:00:14] "GET /memory?agent=echo-01 HTTP/1.1" 200 -
+ok
+test_invalid_needs (test_cognition.CognitionTests.test_invalid_needs) ... ok
+test_persistence_and_idempotency (test_cognition.CognitionTests.test_persistence_and_idempotency) ... ok
+test_thirst_priority (test_cognition.CognitionTests.test_thirst_priority) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.567s
+
+OK
