@@ -598,7 +598,7 @@ func take_storable() -> Dictionary:
 
 func _update_animation() -> void:
 	var want := "idle"
-	var carrying := inventory.wood > 0
+	var carrying: bool = inventory.wood > 0
 	match state:
 		"moving":
 			want = "walk_wood" if carrying else "walk"
