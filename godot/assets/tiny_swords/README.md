@@ -1,12 +1,34 @@
 # Tiny Swords assets
 
-**Status: not yet imported.** The pack was not present on the development
-machine, and automated download from itch.io was not permitted, so the
-simulation currently runs on procedural placeholder art
-(`scripts/managers/fallback_art.gd`). Nothing else depends on the art: once
-the files and manifest are in place, `SpriteLibrary` picks them up and the
-placeholders disappear. The observatory's *Art* row shows which keys are still
-using placeholders.
+**Status: imported** (2026-11-27) from `Tiny Swords (Free Pack).zip`.
+`manifest.json` is written from measured values (frame sizes from
+`inventory.md`, anchors from per-frame opaque bounds). The pack has no berry,
+flower or grass-tuft sprites, so `berry`, `flower_*` and `grass_tuft` still
+use procedural placeholders (`scripts/managers/fallback_art.gd`); the
+observatory's *Art* row lists them.
+
+### What is in use
+
+| Key | File (source in pack) | Notes |
+|---|---|---|
+| `pawn` | `characters/pawn_*.png` (Units/Blue Units/Pawn) | 192x192 frames, anchor [96, 130] |
+| `tree` | `resources/tree1.png` (Wood/Trees/Tree1) | 8 frames of **192x256** (not square), anchor [96, 234] |
+| `tree_stump` | `resources/stump1.png` (Wood/Trees/Stump 1) | same anchor as the tree, so it sits in place |
+| `bush` | `decorations/bush1.png` (Decorations/Bushes/Bushe1) | 8 frames 128x128, anchor [64, 76] |
+| `rock` | `decorations/rock2.png` (Decorations/Rocks/Rock2) | anchor [32, 50] |
+| `shelter` | `buildings/house1_blue.png` (Blue Buildings/House1) | anchor [64, 168] |
+| `ground` | `terrain/tilemap_color1.png` | flat-ground 4x4 block at origin [0, 0] matches `block4` |
+| `path` | `terrain/tilemap_color4.png` | the pack has no dirt tile; the olive grass variant stands in |
+| `water` | `terrain/water.png` (Water Background color) | single tile |
+| `foam` | `terrain/water_foam.png` | 16 frames 192x192 |
+
+Pawn clip mapping: `idle`→Pawn_Idle, `walk`→Pawn_Run,
+`gather_wood`→Interact Axe, `gather_stone`→Interact Pickaxe,
+`gather_food`→Interact Knife, `interact`→Interact Hammer,
+`idle_wood`/`walk_wood`→Idle/Run Wood. `eat`, `drink` and `rest` are left on
+their fallbacks (`eat→gather_food`, `drink→interact`, `rest→idle`).
+
+`_pack/` contains a `.gdignore` so Godot does not import the raw pack.
 
 ## Import steps
 
@@ -108,8 +130,8 @@ leave `rest` on the fallback. Record the actual mapping here once it's chosen.
 
 Tiny Swords is by **Pixel Frog** (https://pixelfrog-assets.itch.io). The itch.io
 page states the pack may be used in personal and commercial projects and
-modified as needed. The older "TS_old version" upload is CC0. Read the licence
-file shipped inside the zip (`inspect_assets.py` lists it) before redistributing
-the raw files. Until then the extracted `_pack/` folder stays out of git, and
+modified as needed. The older "TS_old version" upload is CC0. The free-pack zip
+ships no licence file, so the itch.io page is the only stated terms; don't
+redistribute the raw pack. Until then the extracted `_pack/` folder stays out of git, and
 only the files actually used should be committed. Credit "Tiny Swords by Pixel
 Frog" in any public build.
