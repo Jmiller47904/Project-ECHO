@@ -3,7 +3,7 @@ from pathlib import Path
 from urllib.request import urlopen, Request
 from http.server import ThreadingHTTPServer
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'server'))
-from cognition import Brain, handler_for
+from cognition import Brain, handler_for, deliberate
 
 class CognitionTests(unittest.TestCase):
     def setUp(self):
@@ -62,6 +62,29 @@ class CognitionTests(unittest.TestCase):
         r=self.brain.observe(o); self.assertEqual(r['action'],'search'); self.assertEqual(r['goal'],'Search for water')
         o2=self.obs(request_id='r2',needs=dict(hunger=10,thirst=20,energy=55,curiosity=5),candidates=[dict(action='rest',target='self',distance=0),dict(action='search',target='4,4',distance=2,need='thirst')])
         self.assertEqual(self.brain.observe(o2)['action'],'rest')
+    def test_shared_deliberation_cases(self):
+        # The same fixture is checked by the Godot scenario suite against deliberation.gd.
+        cases = json.loads((Path(__file__).with_name('deliberation_cases.json')).read_text(encoding='utf-8'))['cases']
+        for c in cases:
+            with self.subTest(c['name']):
+                chosen, thoughts, _ = deliberate(c['needs'], c['candidates'], c['history'])
+                self.assertEqual(chosen['target'], c['expect'])
+                self.assertTrue(any(t.startswith(c['expect_thought']) for t in thoughts), thoughts)
+    def test_response_carries_bounded_thoughts(self):
+        r = self.brain.observe(self.obs())
+        self.assertTrue(r['thoughts'] and all(isinstance(t, str) and len(t) <= 200 for t in r['thoughts']) and len(r['thoughts']) <= 8)
+        self.assertTrue(r['thoughts'][-1].startswith('Decided to'))
+        self.assertIn('foresight', r['reason'])
+    def test_hostile_candidate_fields_are_neutralised(self):
+        o = self.obs(needs=dict(hunger=10,thirst=10,energy=30,curiosity=10), candidates=[
+            dict(action='rest',target='self',distance=0,duration='soon',effects='lots',label=7),
+            dict(action='rest',target='x',distance=0,duration=float('nan'),effects={'energy':float('inf')},priority=1e9)])
+        r = self.brain.observe(o); self.assertIn(r['target'], ('self','x'))
+        with self.assertRaises(ValueError): self.brain.observe(self.obs(request_id='bad', candidates=[dict(action=1,target='self',distance=0)]))
+    def test_projects_wait_for_survival(self):
+        cands = [dict(action='plan',target='idea:campfire',distance=0,priority=30), dict(action='rest',target='self',distance=0)]
+        self.assertEqual(self.brain.observe(self.obs(needs=dict(hunger=70,thirst=20,energy=80,curiosity=90), candidates=cands))['action'], 'rest')
+        self.assertEqual(self.brain.observe(self.obs(request_id='r2', needs=dict(hunger=20,thirst=20,energy=80,curiosity=60), candidates=cands))['action'], 'plan')
     def test_invalid_needs(self):
         with self.assertRaises(ValueError): self.brain.observe(self.obs(needs=dict(hunger=101,thirst=0,energy=0,curiosity=0)))
 

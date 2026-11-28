@@ -19,7 +19,8 @@ static func _disc(img: Image, c: Vector2, r: float, col: Color) -> void:
 
 static func anchor(key: String, size: Vector2) -> Vector2:
 	match key:
-		"shelter": return Vector2(size.x / 2.0, size.y - 4)
+		"shelter", "house": return Vector2(size.x / 2.0, size.y - 4)
+		"campfire_ring": return Vector2(size.x / 2.0, size.y - 6)
 		_: return Vector2(size.x / 2.0, size.y - 4)
 
 
@@ -70,6 +71,50 @@ static func sprite(key: String) -> Image:
 			var img := _img(8, 8)
 			_disc(img, Vector2(4, 4), 3, Color("d9364a"))
 			img.set_pixel(3, 2, Color("ff9aa6"))
+			return img
+		"campfire_ring":
+			# Ring of stones under the campfire flame (the pack has no fire pit).
+			var img := _img(48, 24)
+			_disc(img, Vector2(24, 13), 10, Color("3b2a22"))
+			for i in 8:
+				var a := TAU * i / 8.0
+				_disc(img, Vector2(24, 13) + Vector2(cos(a) * 16, sin(a) * 7), 4.2, Color("8a8f96"))
+				_disc(img, Vector2(23, 12) + Vector2(cos(a) * 16, sin(a) * 7), 2.2, Color("b4b9bf"))
+			img.fill_rect(Rect2i(16, 11, 16, 3), Color("6b4a33"))
+			return img
+		"campfire":
+			var img := _img(48, 48)
+			_disc(img, Vector2(24, 34), 9, Color("e8742f"))
+			_disc(img, Vector2(24, 30), 6, Color("f7c04a"))
+			return img
+		"storage":
+			var img := _img(64, 64)
+			for i in 3:
+				img.fill_rect(Rect2i(10 + i * 4, 40 - i * 9, 44 - i * 8, 8), Color("8a5a3b"))
+				img.fill_rect(Rect2i(10 + i * 4, 40 - i * 9, 6, 8), Color("c89b6a"))
+			return img
+		"house":
+			var img := _img(128, 176)
+			img.fill_rect(Rect2i(14, 80, 100, 90), Color("c9a77c"))
+			for i in 60:
+				img.fill_rect(Rect2i(6 + i, 80 - i, 116 - 2 * i, 1), Color("3d6fa8"))
+			img.fill_rect(Rect2i(52, 122, 24, 48), Color("4a2f23"))
+			return img
+		"bridge_h", "bridge_v":
+			# Wooden planks spanning one 64 px water tile.
+			var img := _img(64, 64)
+			for i in 8:
+				var col := Color("9b6b43") if i % 2 == 0 else Color("8a5d3a")
+				if key == "bridge_h":
+					img.fill_rect(Rect2i(i * 8, 10, 7, 44), col)
+				else:
+					img.fill_rect(Rect2i(10, i * 8, 44, 7), col)
+			if key == "bridge_h":
+				img.fill_rect(Rect2i(0, 8, 64, 3), Color("5a3b26"))
+				img.fill_rect(Rect2i(0, 53, 64, 3), Color("5a3b26"))
+			else:
+				img.fill_rect(Rect2i(8, 0, 3, 64), Color("5a3b26"))
+				img.fill_rect(Rect2i(53, 0, 3, 64), Color("5a3b26"))
 			return img
 		_:
 			var img := _img(32, 32)

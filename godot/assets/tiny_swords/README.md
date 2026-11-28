@@ -21,6 +21,12 @@ observatory's *Art* row lists them.
 | `path` | `terrain/tilemap_color4.png` | the pack has no dirt tile; the olive grass variant stands in |
 | `water` | `terrain/water.png` (Water Background color) | single tile |
 | `foam` | `terrain/water_foam.png` | 16 frames 192x192 |
+| `campfire` | `effects/fire_01.png` (Particle FX/Fire_01) | burst strip; frames 2–5 (the steady flame) loop, anchor [32, 60] |
+| `storage` | `resources/wood_pile.png` (Wood Resource) | anchor [32, 46] |
+| `house` | `buildings/house2_blue.png` (Blue Buildings/House2) | the house ECHO builds, anchor [64, 174] |
+
+`campfire_ring`, `bridge_h` and `bridge_v` have no pack equivalent and use
+procedural art.
 
 Pawn clip mapping: `idle`→Pawn_Idle, `walk`→Pawn_Run,
 `gather_wood`→Interact Axe, `gather_stone`→Interact Pickaxe,

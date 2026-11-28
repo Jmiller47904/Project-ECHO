@@ -6,11 +6,10 @@ pursues its own needs. It is not a claim of consciousness. No cloud service,
 paid API or external Python package is needed.
 
 > **Milestone status:** the v0.2 simulation, navigation, cognition, observatory
-> and tests are complete and passing. The **Tiny Swords art is not integrated
-> yet**, because the asset pack was not available on the development machine.
-> The world runs on procedural placeholder art until it is imported; see
-> [`godot/assets/tiny_swords/README.md`](godot/assets/tiny_swords/README.md).
-> The version stays at `0.2.0-dev` until that is done.
+> and tests are complete and passing, and the Tiny Swords art is integrated
+> (see [`godot/assets/tiny_swords/README.md`](godot/assets/tiny_swords/README.md)).
+> In development on top of it: critical deliberation, dreaming, and
+> construction (structures, tools, paths and bridges).
 
 ## Quick start (Windows)
 
@@ -89,6 +88,32 @@ available, quantity, capacity, actions, region, placed`.
   Survival drives escalate above 55, a pressing need with no known source
   offers a **search**, and a critical need (≥ 88) interrupts any activity that
   doesn't address it.
+* **Critical thinking:** after scoring, ECHO examines its four best options in
+  depth. It foresees its needs after the trip and the action, judges the risk
+  of hunger or thirst going critical before it could get back to water or
+  food, doubts places that have failed it, and weighs its commitment to the
+  current project. It then explains itself as a *train of thought* ("Ruled
+  out surveying 40,12: thirst would reach 93 before I could get back to
+  water", "Decided to drink at the pond …"), shown in the observatory.
+* **Dreaming:** when ECHO rests after enough new experience (sooner under a
+  roof), it dreams. It replays salient moments, forms insights ("I cannot
+  count on the bush at 12,30") and turns recurring hardship into **ideas**:
+  a campfire after resting on bare grass, an axe after chopping by hand, a
+  berry patch when food is far, a bridge after walking around the same pond.
+  A project that stalls for 15 sim-minutes is given up.
+* **Creating:** ideas are offered as *plan* candidates and chosen like any
+  other action, only while survival needs are under control.
+  * *Structures* (campfire, storage cache, house, berry patch) get a site
+    chosen near home (the house near water). ECHO delivers materials over
+    several trips, then works until it's finished.
+  * *Tools* are crafted from carried materials. The axe and pickaxe gather
+    faster and yield double; the basket carries +3 of each material.
+  * *Paths* are laid toward a place ECHO walks to often, and are 25% faster
+    to walk.
+  * *Bridges* span a pond ECHO keeps detouring around.
+
+  Surplus materials go into the shelter or a storage cache, and projects draw
+  on them.
 * **Movement:** an AStarGrid2D path on a 32 px grid, smoothed, then followed
   through `move_and_slide()` with collision. Stuck detection, up to three
   re-plans and route timeouts end in a recorded failure ("Attempted to reach
@@ -120,13 +145,19 @@ and row `counts`.
 
 ## API contract (backward compatible with v0.1)
 
-`POST /observe` takes `{agent, request_id, needs, position, visible, candidates, events, inventory?, goal?}`.
+`POST /observe` takes `{agent, request_id, needs, position, visible, candidates, events, inventory?, goal?, tools?, project?, rates?}`.
 A candidate has `action, target, distance, x, y` and optionally
-`affordance, kind, resource, need`. Actions are `eat, drink, rest, explore,
-search, gather, inspect`. An event has `id, action, target, success` and
-optionally `kind` (`outcome`, `memory` or `interrupted`), `note`, `sim_time`,
-`needs`, `x`, `y`. The response is
-`{request_id, action, target, goal, reason, expires_in, ack}`.
+`affordance, kind, resource, need`, plus the deliberation hints `duration`
+(seconds), `effects` (expected change per need), `label`, `plan` (gathers
+for the active project), `project` and `priority` (for `plan`). Actions are
+`eat, drink, rest, explore, search, gather, inspect, store, plan, build,
+craft`. An event has `id, action, target, success` and optionally `kind`
+(`outcome`, `memory`, `interrupted`, `dream`, `insight` or `thought`), `note`,
+`sim_time`, `needs`, `x`, `y`. The response is
+`{request_id, action, target, goal, reason, thoughts, expires_in, ack}`.
+Clients that send none of the new fields get the same behaviour as before:
+missing effects default to the action's standard effect. Godot treats
+`thoughts` as display text (at most 8 strings of 200 characters).
 
 ## Tests
 

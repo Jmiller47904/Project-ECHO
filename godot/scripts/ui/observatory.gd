@@ -27,6 +27,7 @@ var _labels: Dictionary = {}
 var _bars: Dictionary = {}
 var _bar_values: Dictionary = {}
 var _memories: RichTextLabel
+var _thoughts: RichTextLabel
 var _inspector: PanelContainer
 var _inspector_text: RichTextLabel
 var _pause_btn: Button
@@ -185,11 +186,26 @@ func _build() -> void:
 	s.add_child(_label("Reasoning", 12, C_MUTED))
 	s.add_child(why)
 	_labels["reason"] = why
+	s.add_child(_label("Train of thought", 12, C_MUTED))
+	_thoughts = RichTextLabel.new()
+	_thoughts.bbcode_enabled = true
+	_thoughts.fit_content = true
+	_thoughts.scroll_active = false
+	_thoughts.add_theme_font_size_override("normal_font_size", 12)
+	_thoughts.add_theme_color_override("default_color", Color("b8cfca"))
+	s.add_child(_thoughts)
 
 	s = _section(col, "Knowledge")
 	_kv(s, "Resources", "known")
 	_kv(s, "Explored", "explored")
 	_kv(s, "Regions", "regions")
+
+	s = _section(col, "Making")
+	_kv(s, "Project", "project")
+	_kv(s, "Ideas", "ideas")
+	_kv(s, "Tools", "tools")
+	_kv(s, "Built", "built")
+	_kv(s, "Last dream", "dream")
 
 	s = _section(col, "Recent memories")
 	_memories = RichTextLabel.new()
@@ -381,21 +397,37 @@ func _process(delta: float) -> void:
 	_put("source", a.decision_source)
 	_put("anim", a.anim_name)
 	_put("reason", a.reason)
+	var tt := ""
+	for th in a.thoughts:
+		var line := str(th)
+		var c := "#ef7a66" if line.begins_with("Ruled out") else ("#f2c66d" if line.begins_with("Doubted") or line.begins_with("Accepted") else ("#7fe0c4" if line.begins_with("Decided") else "#b8cfca"))
+		tt += "[color=%s]• %s[/color]\n" % [c, line]
+	_thoughts.text = tt.strip_edges() if tt != "" else "—"
+	_put("project", _project_text(a))
+	_put("ideas", ", ".join(a.ideas.map(func(i): return "%s (%s)" % [Blueprints.display(str(i.bp)), str(i.get("why", ""))])) if not a.ideas.is_empty() else "none yet")
+	_put("tools", ", ".join(a.tools.keys()) if not a.tools.is_empty() else "bare hands")
+	var built_parts: Array = []
+	for k in a.built_counts:
+		built_parts.append("%d %s" % [int(a.built_counts[k]), Blueprints.display(k)])
+	_put("built", ", ".join(built_parts) if not built_parts.is_empty() else "nothing yet")
+	_put("dream", "%s  (%d dreams)" % [a.dreamer.last_text, a.dreamer.dreams] if a.dreamer.dreams > 0 else "has not dreamed yet")
 	var counts := {}
 	for id in a.known:
 		var kind := str(a.known[id].get("kind", "?"))
 		counts[kind] = int(counts.get(kind, 0)) + 1
 	var parts: Array = []
-	for k in ["berry_bush", "water", "tree", "rock", "shelter"]:
+	for k in ["berry_bush", "water", "tree", "rock", "shelter", "campfire", "storage", "site"]:
 		if counts.has(k):
-			parts.append("%d %s" % [counts[k], {"berry_bush": "bushes", "water": "ponds", "tree": "trees", "rock": "rocks", "shelter": "shelter"}[k]])
+			var noun: Array = {"berry_bush": ["bush", "bushes"], "water": ["pond", "ponds"], "tree": ["tree", "trees"], "rock": ["rock", "rocks"], "shelter": ["shelter", "shelters"], "campfire": ["campfire", "campfires"], "storage": ["cache", "caches"], "site": ["site", "sites"]}[k]
+			parts.append("%d %s" % [counts[k], noun[0] if int(counts[k]) == 1 else noun[1]])
 	_put("known", ", ".join(parts) if not parts.is_empty() else "none yet")
 	_put("explored", "%.0f%% of land seen" % (a.explored_fraction() * 100.0))
 	_put("regions", ", ".join(a.visited_regions.keys().map(func(r): return world.layout.region_name(r))))
 	var m := ""
 	for i in mini(9, a.journal.recent.size()):
 		var e: Dictionary = a.journal.recent[i]
-		var c := "#7fe0c4" if e.get("kind") == "memory" else ("#d7e6e2" if e.get("success", true) else "#ef7a66")
+		var kind_colors := {"memory": "#7fe0c4", "dream": "#c9a2f2", "insight": "#f2c66d", "thought": "#8fb8e0"}
+		var c: String = kind_colors.get(e.get("kind"), "#d7e6e2" if e.get("success", true) else "#ef7a66")
 		m += "[color=#5f7d78]%s[/color]  [color=%s]%s[/color]\n" % [World.format_time(float(e.get("sim_time", 0))), c, str(e.get("text", ""))]
 	_memories.text = m.strip_edges()
 	var mind := a.mind
@@ -417,6 +449,19 @@ func _process(delta: float) -> void:
 		_put("save", "%s %ds ago · %s" % ["ok" if world.last_save_ok else "FAILED", (Time.get_ticks_msec() - world.last_save_msec) / 1000, world.load_note])
 	var missing := SpriteLibrary.missing_keys()
 	_put("art", "Tiny Swords" if missing.is_empty() else "placeholder for: " + ", ".join(missing))
+
+
+func _project_text(a: EchoAgent) -> String:
+	if a.project.is_empty():
+		return "none"
+	var bp_id := str(a.project.bp)
+	var name := Blueprints.display(bp_id)
+	var needs := a.project_needs()
+	var site := world.get_object(str(a.project.get("site", ""))) as ConstructionSite
+	var status := ("gathering " + Blueprints.cost_text(needs)) if not needs.is_empty() else "ready to build"
+	if site != null:
+		status += " · site %d%%" % roundi(site.progress() * 100)
+	return "%s — %s" % [name, status]
 
 
 func _put(id: String, text: String) -> void:

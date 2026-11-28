@@ -11,7 +11,10 @@ extends Node
 ## and decides locally without blocking the agent, while the journal keeps
 ## queueing events for later delivery.
 
-signal decided(candidate: Dictionary, reason: String, source: String)
+signal decided(candidate: Dictionary, reason: String, source: String, thoughts: Array)
+
+const MAX_THOUGHTS := 8
+const MAX_THOUGHT_LEN := 200
 
 const DEFAULT_URL := "http://127.0.0.1:8765"
 const MAX_AGE_MS := 5000
@@ -103,7 +106,7 @@ func _on_response(result: int, code: int, _headers: PackedStringArray, body: Pac
 	for c in _offered:
 		if c.action == data.get("action") and c.target == data.get("target"):
 			decisions_remote += 1
-			decided.emit(c, str(data.get("reason", "External decision")), "python")
+			decided.emit(c, str(data.get("reason", "External decision")), "python", sanitize_thoughts(data.get("thoughts", [])))
 			return
 	_fallback("rejected unoffered action %s/%s" % [data.get("action"), data.get("target")])
 
@@ -121,7 +124,19 @@ func _fallback(why: String) -> void:
 	var reason: String = pick.reason
 	if why != "offline":
 		reason += " (%s)" % why
-	decided.emit(pick.candidate, reason, "local")
+	decided.emit(pick.candidate, reason, "local", pick.thoughts)
+
+
+## Thoughts from Python are display text only: keep at most MAX_THOUGHTS
+## strings, each truncated, and drop anything that is not a string.
+static func sanitize_thoughts(v: Variant) -> Array:
+	var out: Array = []
+	if not v is Array:
+		return out
+	for t in v:
+		if t is String and out.size() < MAX_THOUGHTS:
+			out.append((t as String).substr(0, MAX_THOUGHT_LEN))
+	return out
 
 
 func poll_memory() -> void:

@@ -18,8 +18,15 @@ const TILE := 64
 const SPEED := 150.0
 const PERCEPTION_TILES := 5.5
 const CLEARANCE := 11.0
-const ACTION_TIME := {"eat": 2.2, "drink": 2.4, "gather": 2.6, "inspect": 1.8, "explore": 0.9, "rest": 6.0}
+const ACTION_TIME := {"eat": 2.2, "drink": 2.4, "gather": 2.6, "inspect": 1.8, "explore": 0.9, "rest": 6.0, "store": 2.0}
 const SHELTER_REST_TIME := 8.0
+const CAMPFIRE_REST_TIME := 7.0
+const PATH_SPEED := 1.25     ## walking on a path is faster
+const TOOL_SPEED := 0.6      ## gathering time with the right tool
+const BASKET_BONUS := 3      ## extra carry capacity per item with a basket
+const MAX_PATH_TILES := 16
+const SETTLE_REGIONS := 3          ## projects start once this many regions are known...
+const SETTLE_EXPLORED := 0.25      ## ...or this much land has been seen
 const CARRY_CAP := {"berries": 3, "wood": 4, "stone": 3}
 const ITEM_FOR := {"food": "berries", "wood": "wood", "stone": "stone"}
 const MAX_REPATHS := 3
@@ -48,6 +55,12 @@ var needs := Needs.new()
 var journal := MemoryJournal.new()
 var mind: CognitionClient
 var inventory := {"berries": 0, "wood": 0, "stone": 0}
+var tools := {}             ## crafted tools: name -> true
+var project := {}           ## active project (see _start_project)
+var ideas: Array = []       ## [{bp, priority, why, data}] from dreams
+var built_counts := {}      ## blueprint -> how many the agent has finished
+var dreamer := Dreamer.new()
+var thoughts: Array = []    ## last deliberation, for the observatory
 
 ## Spatial memory. known: id -> last perceived metadata plus personal notes
 ## (last_seen, visits, inspected, unreachable_until).
@@ -86,6 +99,11 @@ var _zzz: Label
 var _anims: Dictionary
 var _quiet := false  # suppress discovery memories while restoring a save
 var _mind_cfg: Dictionary = {}
+var _route_tiles := 0.0      # length of the route walked for the current action
+var _progress_at := 0.0      # sim time the active project last advanced
+var _cap_hit := false
+var _deposited := 0
+var _last_thought := ""
 
 
 ## Called by the world before the agent enters the tree.
@@ -150,10 +168,53 @@ func context() -> Dictionary:
 
 
 func remember(note: String, action_name: String = "notice", target: String = "", success: bool = true) -> void:
+	remember_kind("memory", note, action_name, target, success)
+
+
+## kind: "memory" (perception), "dream", "insight" or "thought". None of these
+## bias preferences on either side; only "outcome" does.
+func remember_kind(kind: String, note: String, action_name: String = "notice", target: String = "", success: bool = true) -> void:
 	if _quiet:
 		return
-	journal.record("memory", action_name, target, success, note, context())
-	world.log_line(note)
+	journal.record(kind, action_name, target, success, note, context())
+	world.log_line(("☾ " if kind == "dream" else ("✦ " if kind == "insight" else "")) + note)
+
+
+func carry_cap(item: String) -> int:
+	return int(CARRY_CAP.get(item, 99)) + (BASKET_BONUS if tools.has("basket") else 0)
+
+
+## Materials the active project still has to receive in total.
+func project_remaining() -> Dictionary:
+	if project.is_empty():
+		return {}
+	var bp := Blueprints.get_bp(str(project.bp))
+	if bp.get("kind", "") == "structure":
+		var site := world.get_object(str(project.get("site", ""))) as ConstructionSite
+		return site.remaining() if site != null else {}
+	return (bp.get("cost", {}) as Dictionary).duplicate()
+
+
+## Materials the active project still needs that the agent is not carrying.
+func project_needs() -> Dictionary:
+	var out := {}
+	var rem := project_remaining()
+	for k in rem:
+		var n := int(rem[k]) - int(inventory.get(k, 0))
+		if n > 0:
+			out[k] = n
+	return out
+
+
+## Carried wood and stone beyond what the active project needs.
+func storable() -> Dictionary:
+	var out := {}
+	var rem := project_remaining()
+	for item in ["wood", "stone"]:
+		var spare := int(inventory[item]) - int(rem.get(item, 0))
+		if spare > 0:
+			out[item] = spare
+	return out
 
 
 # --- main loop -----------------------------------------------------------
@@ -216,7 +277,12 @@ func sense() -> Array:
 		if mine.is_empty():
 			mine = {"visits": 0, "inspected": false, "unreachable_until": -1.0, "last_visit": -1e9}
 			var where := world.layout.region_name(obj.region)
-			remember("Discovered a %s in %s" % [obj.label, where] if obj.kind != "water" else "Located a water source in %s" % where, "discover", id)
+			var note := "Discovered a %s in %s" % [obj.label, where] if obj.kind != "water" else "Located a water source in %s" % where
+			if not obj.built:
+				remember(note, "discover", id)
+				# Only finding what keeps it alive is worth dreaming about.
+				if obj.kind in ["water", "berry_bush", "shelter"]:
+					dreamer.note_salient(note)
 		for k in entry:
 			mine[k] = entry[k]
 		mine["last_seen"] = world.elapsed
@@ -268,15 +334,24 @@ func _decide() -> void:
 	var t := tile()
 	var payload := {
 		"needs": needs.snapshot(), "visible": visible, "position": {"x": t.x, "y": t.y},
-		"inventory": inventory.duplicate(), "goal": goal,
+		"inventory": inventory.duplicate(), "goal": goal, "tools": tools.keys(),
+		"project": str(project.get("bp", "")), "rates": Deliberation.DEFAULT_RATES,
 	}
 	mind.request_decision(agent_id, payload, offered, needs.snapshot())
 
 
-func _on_decided(c: Dictionary, why: String, source: String) -> void:
+func _on_decided(c: Dictionary, why: String, source: String, p_thoughts: Array = []) -> void:
 	if state != "thinking":
 		return
 	decision_source = source
+	thoughts = p_thoughts
+	# Keep the moments of real doubt or caution as memories, without repeats.
+	for th in thoughts:
+		var s := str(th)
+		if (s.begins_with("Ruled out") or s.begins_with("Doubted")) and s != _last_thought:
+			_last_thought = s
+			remember_kind("thought", s, "reflect", str(c.get("target", "")))
+			break
 	start_action(c, why)
 
 
@@ -316,11 +391,24 @@ func build_candidates() -> Array:
 				remember("The %s at %d,%d looks unreachable from here" % [obj.label, belief.x, belief.y], "unreachable", id, false)
 			continue
 		var dist := roundi(route.length / TILE)
+		var wanted := project_needs()
 		for a in acts:
 			var aff := 1.0
 			if a == "rest" and belief.kind == "shelter":
 				aff = 1.6
-			list.append({"action": a, "target": id, "distance": dist, "x": belief.x, "y": belief.y, "affordance": aff, "kind": belief.kind, "resource": belief.get("resource", "")})
+			elif a == "rest" and belief.kind == "campfire":
+				aff = 1.3
+			var c := {"action": a, "target": id, "distance": dist, "x": belief.x, "y": belief.y, "affordance": aff, "kind": belief.kind, "resource": belief.get("resource", "")}
+			if a == "gather":
+				var item := _gather_item(belief)
+				c["resource"] = {"berries": "food"}.get(item, item)
+				if wanted.has(item):
+					c["plan"] = true
+					c["project"] = Blueprints.display(str(project.bp))
+			elif a == "build":
+				c["project"] = Blueprints.display(str(project.bp))
+			list.append(c)
+	list.append_array(_project_candidates(start))
 	# A pressing need with no known way to satisfy it makes exploring a search.
 	var search := _unmet_need(list)
 	for e in _frontier(start):
@@ -331,7 +419,135 @@ func build_candidates() -> Array:
 			s["action"] = "search"
 			s["need"] = search
 			list.append(s)
+	for c in list:
+		_annotate(c)
 	return list
+
+
+## Item a gather at this belief would produce ("berries", "wood", "stone"),
+## or for a store the first project-needed item it holds.
+func _gather_item(belief: Dictionary) -> String:
+	if belief.get("kind", "") in ["shelter", "storage"]:
+		var stored: Dictionary = belief.get("stored", {})
+		for k in project_needs():
+			if int(stored.get(k, 0)) > 0:
+				return k
+		return ""
+	return ITEM_FOR.get(belief.get("resource", ""), "")
+
+
+## Plan / craft / build candidates for ideas and the active project.
+func _project_candidates(start: Vector2i) -> Array:
+	var out: Array = []
+	var here := tile()
+	if project.is_empty():
+		# Explore before settling: no new projects until the land is somewhat known.
+		if visited_regions.size() < SETTLE_REGIONS and explored_fraction() < SETTLE_EXPLORED:
+			return out
+		var sorted := ideas.duplicate()
+		sorted.sort_custom(func(a, b): return float(a.priority) > float(b.priority))
+		for idea in sorted.slice(0, 2):
+			out.append({"action": "plan", "target": "idea:" + str(idea.bp), "distance": 0, "x": here.x, "y": here.y, "affordance": 1.0,
+				"kind": "idea", "priority": float(idea.priority), "project": Blueprints.display(str(idea.bp)), "why": str(idea.get("why", ""))})
+		return out
+	var bp := Blueprints.get_bp(str(project.bp))
+	if not project_needs().is_empty():
+		return out
+	match str(bp.get("kind", "")):
+		"tool":
+			out.append({"action": "craft", "target": "project:" + str(project.bp), "distance": 0, "x": here.x, "y": here.y, "affordance": 1.0, "kind": "project", "project": bp.name})
+		"path", "bridge":
+			var w: Array = project.get("work", [])
+			if w.size() == 2:
+				var cell := world.nav.nearest_walkable(world.nav.to_cell(Vector2(Vector2i(int(w[0]), int(w[1])) * TILE) + Vector2(TILE / 2.0, TILE / 2.0)), 2)
+				var cells: Array[Vector2i] = []
+				if cell.x >= 0:
+					cells = world.nav.cell_path(start, cell)
+				if not cells.is_empty():
+					out.append({"action": "build", "target": "project:" + str(project.bp), "distance": roundi(NavGrid.path_length(cells) / TILE), "x": int(w[0]), "y": int(w[1]), "affordance": 1.0, "kind": "project", "project": bp.name})
+	return out
+
+
+## Adds what deliberation needs to foresee an option: how long it takes,
+## how it should change each need, and a readable label.
+func _annotate(c: Dictionary) -> void:
+	c["duration"] = snappedf(float(c.distance) / Deliberation.SPEED_TILES + _action_duration(c), 0.1)
+	c["effects"] = _expected_effects(c)
+	c["label"] = _label_for(c)
+
+
+func _action_duration(c: Dictionary) -> float:
+	var a := str(c.action)
+	match a:
+		"rest":
+			match str(c.get("kind", "")):
+				"shelter": return SHELTER_REST_TIME
+				"campfire": return CAMPFIRE_REST_TIME
+			return ACTION_TIME.rest
+		"gather":
+			var r := str(c.get("resource", ""))
+			if (r == "wood" and tools.has("axe")) or (r == "stone" and tools.has("pickaxe")):
+				return ACTION_TIME.gather * TOOL_SPEED
+			return ACTION_TIME.gather
+		"build": return Blueprints.BUILD_TIME
+		"craft": return Blueprints.CRAFT_TIME
+		"plan": return Blueprints.PLAN_TIME
+		"search": return ACTION_TIME.explore
+	return float(ACTION_TIME.get(a, 2.0))
+
+
+func _expected_effects(c: Dictionary) -> Dictionary:
+	match str(c.action):
+		"eat": return {"hunger": -45.0 * (0.75 if c.target == "inventory" else 1.0)}
+		"drink": return {"thirst": -60.0}
+		"rest":
+			var mult := {"shelter": Shelter.REST_MULTIPLIER, "campfire": Campfire.REST_MULTIPLIER}.get(str(c.get("kind", "")), 1.0) as float
+			return {"energy": 36.0 * mult}
+		"explore", "search": return {"curiosity": -18.0}
+		"inspect": return {"curiosity": -12.0}
+		"gather": return {"curiosity": -4.0}
+		"build", "craft", "plan", "store": return {"curiosity": -6.0}
+	return {}
+
+
+func _label_for(c: Dictionary) -> String:
+	var t := str(c.target)
+	var obj := world.get_object(t)
+	var where := " (%d,%d)" % [int(c.get("x", 0)), int(c.get("y", 0))]
+	var noun := ("the " + obj.label + where) if obj != null else t
+	var suffix := (" for the " + str(c.project)) if c.get("plan", false) == true else ""
+	match str(c.action):
+		"eat": return "eat carried berries" if t == "inventory" else "eat at " + noun
+		"drink": return "drink at " + noun
+		"rest":
+			if t == "self" or obj == null:
+				return "rest here"
+			return ("rest in the " if c.get("kind") == "shelter" else "rest by the ") + obj.label
+		"gather":
+			if c.get("kind", "") in ["shelter", "storage"]:
+				return "take %s from %s%s" % [c.resource, noun, suffix]
+			return "gather %s from %s%s" % [{"food": "berries"}.get(c.resource, c.resource), noun, suffix]
+		"inspect": return "inspect " + noun
+		"explore": return "explore toward " + t
+		"search": return "search for %s near %s" % ["water" if c.get("need") == "thirst" else "food", t]
+		"plan":
+			var bp := t.trim_prefix("idea:")
+			return "plan %s (%s)" % [_verb_for(bp), str(c.get("why", ""))]
+		"build":
+			if obj != null:
+				return "build the " + Blueprints.display(str(obj.get("blueprint")))
+			return "lay a path" if t == "project:path" else "build a bridge across the pond"
+		"craft": return "craft " + Blueprints.article(t.trim_prefix("project:"))
+		"store": return "store spare materials in " + noun
+	return "%s %s" % [c.action, t]
+
+
+static func _verb_for(bp: String) -> String:
+	match str(Blueprints.get_bp(bp).get("kind", "")):
+		"tool": return "to craft " + Blueprints.article(bp)
+		"path": return "to lay a path"
+		"bridge": return "to bridge the pond"
+	return "to build " + Blueprints.article(bp)
 
 
 ## "thirst" or "hunger" if that drive is pressing (>= 40) and no candidate
@@ -353,6 +569,7 @@ func _known_dist(id: String) -> float:
 func _wanted_actions(belief: Dictionary) -> Array:
 	var out: Array = []
 	var avail: bool = belief.get("available", false)
+	var kind := str(belief.get("kind", ""))
 	for a in belief.get("actions", []):
 		match a:
 			"eat":
@@ -360,9 +577,21 @@ func _wanted_actions(belief: Dictionary) -> Array:
 			"drink", "rest":
 				out.append(a)
 			"gather":
-				var item: String = ITEM_FOR.get(belief.get("resource", ""), "")
-				if avail and item != "" and inventory[item] < CARRY_CAP[item]:
+				var item := _gather_item(belief)
+				if item == "" or inventory[item] >= carry_cap(item):
+					continue
+				# Stores are only drawn on for the active project.
+				if avail or kind in ["shelter", "storage"]:
 					out.append(a)
+			"store":
+				var spare := storable()
+				if not spare.is_empty() and spare.keys().any(func(k): return inventory[k] >= carry_cap(k)):
+					out.append(a)
+			"build":
+				if kind == "site" and str(belief.get("id", "")) == str(project.get("site", "")):
+					var rem: Dictionary = belief.get("remaining", {})
+					if rem.is_empty() or rem.keys().any(func(k): return int(inventory.get(k, 0)) > 0):
+						out.append(a)
 			"inspect":
 				if not belief.get("inspected", false):
 					out.append(a)
@@ -430,13 +659,35 @@ func start_action(c: Dictionary, why: String) -> void:
 	destination = Vector2.INF
 	action_started.emit(self, action)
 	var target: String = c.target
+	_route_tiles = 0.0
 	if target == "self":
 		_begin_timed("resting", ACTION_TIME.rest)
 		return
 	if target == "inventory":
 		_begin_timed("acting", ACTION_TIME.eat)
 		return
+	if target.begins_with("idea:"):
+		_begin_timed("acting", Blueprints.PLAN_TIME)
+		return
+	if c.action == "craft":
+		_begin_timed("acting", Blueprints.CRAFT_TIME)
+		return
 	var start := nav_cell()
+	if target.begins_with("project:"):
+		var w: Array = project.get("work", [])
+		if w.size() != 2:
+			_finish(false, "Lost track of where to work on the %s" % Blueprints.display(target.trim_prefix("project:")))
+			return
+		_dest_cell = world.nav.nearest_walkable(world.nav.to_cell(Vector2(Vector2i(int(w[0]), int(w[1])) * TILE) + Vector2(TILE / 2.0, TILE / 2.0)), 2)
+		var pcells: Array[Vector2i] = []
+		if _dest_cell.x >= 0:
+			pcells = world.nav.cell_path(start, _dest_cell)
+		if pcells.is_empty():
+			_finish(false, "Could not reach the place to build the %s" % Blueprints.display(target.trim_prefix("project:")))
+			return
+		_route_tiles = NavGrid.path_length(pcells) / TILE
+		_set_path(pcells)
+		return
 	if c.action == "explore" or c.action == "search":
 		var parts := target.split(",")
 		var t := Vector2i(int(parts[0]), int(parts[1]))
@@ -462,7 +713,43 @@ func start_action(c: Dictionary, why: String) -> void:
 		return
 	var cells: Array[Vector2i] = route.cells
 	_dest_cell = cells[cells.size() - 1]
+	_route_tiles = route.length / TILE
+	_check_detour(tile(), obj.center_tile(), _route_tiles)
 	_set_path(cells)
+
+
+## When the route is much longer than the straight line because a pond is in
+## the way, remember the crossing: repeated detours become a bridge idea.
+func _check_detour(from: Vector2i, to: Vector2i, route_tiles: float) -> void:
+	var straight := Vector2(from).distance_to(Vector2(to))
+	if straight < 4.0 or route_tiles < straight * 1.5:
+		return
+	for p in world.layout.ponds:
+		var r: Rect2i = p.rect
+		var hits: Array[Vector2i] = []
+		var steps := int(straight * 4.0)
+		for i in steps + 1:
+			var q := Vector2(from).lerp(Vector2(to), float(i) / steps) + Vector2(0.5, 0.5)
+			var t := Vector2i(floori(q.x), floori(q.y))
+			if r.has_point(t) and not hits.has(t):
+				hits.append(t)
+		if hits.is_empty():
+			continue
+		var water := world.get_object(str(p.id)) as WaterSource
+		if water == null:
+			return
+		var horizontal := absi(to.x - from.x) >= absi(to.y - from.y)
+		var mid: Vector2i = hits[hits.size() / 2]
+		var tiles: Array = []
+		if horizontal:
+			for x in range(r.position.x, r.end.x):
+				tiles.append([x, mid.y])
+		else:
+			for y in range(r.position.y, r.end.y):
+				tiles.append([mid.x, y])
+		if tiles.size() <= 5 and not water.bridged.has(mid):
+			dreamer.note_detour(str(p.id), tiles)
+		return
 
 
 func _set_path(cells: Array[Vector2i]) -> void:
@@ -486,7 +773,8 @@ func _follow(delta: float) -> void:
 		wp_index += 1
 		return
 	# Never overshoot a waypoint, but always move through physics.
-	velocity = to.limit_length(SPEED * delta) / maxf(delta, 0.0001)
+	var spd := SPEED * (PATH_SPEED if world.layout.is_path(tile()) else 1.0)
+	velocity = to.limit_length(spd * delta) / maxf(delta, 0.0001)
 	if absf(to.x) > 2.0:
 		_facing = signf(to.x)
 	move_and_slide()
@@ -537,6 +825,9 @@ func _arrive() -> void:
 	if action.action == "explore" or action.action == "search":
 		_begin_timed("acting", ACTION_TIME.explore)
 		return
+	if str(action.target).begins_with("project:"):
+		_begin_timed("acting", Blueprints.BUILD_TIME)
+		return
 	if _target == null or not is_instance_valid(_target):
 		_finish(false, "The target vanished before I arrived")
 		return
@@ -552,11 +843,14 @@ func _arrive() -> void:
 		_finish(false, "Found the %s unable to provide %s (depleted)" % [_target.label, action.action])
 		return
 	if action.action == "rest":
-		inside_shelter = true
-		_body.visible = false
-		_begin_timed("resting", SHELTER_REST_TIME)
+		if _target is Shelter:
+			inside_shelter = true
+			_body.visible = false
+			_begin_timed("resting", SHELTER_REST_TIME)
+		else:
+			_begin_timed("resting", CAMPFIRE_REST_TIME)
 		return
-	_begin_timed("acting", ACTION_TIME.get(action.action, 2.0))
+	_begin_timed("acting", _action_duration(action))
 
 
 func _begin_timed(new_state: String, duration: float) -> void:
@@ -588,11 +882,28 @@ func _complete() -> void:
 		else:
 			_finish(true, "Surveyed the area around %s" % target)
 		return
+	if target.begins_with("idea:"):
+		var r := _start_project(target.trim_prefix("idea:"))
+		if r.ok:
+			needs.satisfy("plan")
+		_finish(r.ok, r.note)
+		return
+	if target.begins_with("project:"):
+		var r2 := _work_direct_project()
+		if r2.ok:
+			needs.satisfy("build")
+		_finish(r2.ok, r2.note)
+		return
 	if _target == null or not is_instance_valid(_target):
 		_finish(false, "The target vanished")
 		return
+	var stored_before := 0
+	for k in ["wood", "stone"]:
+		stored_before += int(inventory[k])
 	var result: Dictionary = _target.perform(a, self)
 	var ok: bool = result.get("success", false)
+	_cap_hit = false
+	_deposited = 0
 	if ok:
 		var effect: float = result.get("effect", 1.0)
 		match a:
@@ -601,11 +912,244 @@ func _complete() -> void:
 			"gather":
 				needs.satisfy("gather")
 				var y: Dictionary = result.get("yield", {})
+				var from_nature := not (_target is Shelter or _target is StorageCache)
 				for item in y:
-					inventory[item] = mini(CARRY_CAP.get(item, 99), int(inventory.get(item, 0)) + int(y[item]))
+					var n := int(y[item])
+					if from_nature and ((item == "wood" and tools.has("axe")) or (item == "stone" and tools.has("pickaxe"))):
+						n *= 2
+					inventory[item] = mini(carry_cap(item), int(inventory.get(item, 0)) + n)
+					_cap_hit = _cap_hit or inventory[item] >= carry_cap(item)
+				if project_remaining().keys().any(func(k): return y.has(k)):
+					_progress_at = world.elapsed
+			"build", "store":
+				needs.satisfy("build")
 		if a == "inspect" and known.has(target):
 			known[target]["inspected"] = true
+		if a == "rest" or a == "store":
+			var after := 0
+			for k in ["wood", "stone"]:
+				after += int(inventory[k])
+			_deposited = stored_before - after
+		if a == "build":
+			_progress_at = world.elapsed
+			if known.has(target):
+				known[target]["remaining"] = (_target as ConstructionSite).remaining()
+			if result.get("completed", false):
+				# _finish clears _target, so keep the site first.
+				var site := _target as ConstructionSite
+				_finish(true, str(result.get("note", "")))
+				_complete_structure(site)
+				return
 	_finish(ok, str(result.get("note", "")))
+
+
+# --- projects ------------------------------------------------------------
+
+## Turns an idea into the active project. Structures get a site chosen and
+## placed now; paths and bridges get their tiles and a work spot.
+func _start_project(bp_id: String) -> Dictionary:
+	var idea: Dictionary = {}
+	for i in ideas:
+		if str(i.bp) == bp_id:
+			idea = i
+	ideas = ideas.filter(func(i): return str(i.bp) != bp_id)
+	var bp := Blueprints.get_bp(bp_id)
+	if bp.is_empty() or not project.is_empty():
+		return {"ok": false, "note": "Could not plan %s" % Blueprints.article(bp_id)}
+	var data: Dictionary = idea.get("data", {})
+	var p := {"bp": bp_id, "started": world.elapsed, "why": str(idea.get("why", ""))}
+	var where := ""
+	match str(bp.kind):
+		"structure":
+			var origin := _choose_site(bp_id, data)
+			var site: ConstructionSite = world.start_site(bp_id, origin) if origin.x >= 0 else null
+			if site == null:
+				return {"ok": false, "note": "Could not find a good spot for %s" % Blueprints.article(bp_id)}
+			_learn(site)
+			p["site"] = site.object_id
+			where = " at %d,%d" % [origin.x, origin.y]
+		"path":
+			var tiles := _path_tiles(str(data.get("target", "")))
+			if tiles.size() < 3:
+				return {"ok": false, "note": "There was no room for a path there"}
+			p["tiles"] = tiles
+			p["work"] = tiles[0]
+			p["target"] = str(data.get("target", ""))
+		"bridge":
+			var water := world.get_object(str(data.get("pond", ""))) as WaterSource
+			var tiles: Array = data.get("tiles", [])
+			var vt: Array = tiles.map(func(t): return Vector2i(int(t[0]), int(t[1])))
+			if water == null or not water.can_bridge(vt):
+				return {"ok": false, "note": "The pond could not be bridged there"}
+			var first: Vector2i = vt[0]
+			var step := Vector2i(-1, 0) if vt.size() < 2 or vt[0].y == vt[1].y else Vector2i(0, -1)
+			var work := first + step
+			if not world.layout.is_land(work):
+				return {"ok": false, "note": "There was no firm ground to start a bridge from"}
+			p["pond"] = water.object_id
+			p["tiles"] = tiles
+			p["work"] = [work.x, work.y]
+	project = p
+	_progress_at = world.elapsed
+	var need := Blueprints.cost_text(bp.cost)
+	return {"ok": true, "note": "Decided %s%s (%s); it will take %s" % [_verb_for(bp_id), where, p.why, need]}
+
+
+## Crafting a tool, laying a path or building a bridge: all materials are
+## carried, consumed here, and the change happens at once.
+func _work_direct_project() -> Dictionary:
+	if project.is_empty():
+		return {"ok": false, "note": "Had nothing to work on"}
+	var bp_id := str(project.bp)
+	var bp := Blueprints.get_bp(bp_id)
+	if not project_needs().is_empty():
+		return {"ok": false, "note": "Still need %s for the %s" % [Blueprints.cost_text(project_needs()), bp.name]}
+	var note := ""
+	match str(bp.kind):
+		"tool":
+			tools[bp_id] = true
+			note = "Crafted %s" % Blueprints.article(bp_id)
+		"path":
+			var n := world.lay_path(project.get("tiles", []))
+			if n == 0:
+				_abandon_project("The path I planned was no longer needed")
+				return {"ok": false, "note": "Could not lay the path"}
+			var obj := world.get_object(str(project.get("target", "")))
+			note = "Laid a path of %d tiles toward the %s" % [n, obj.label if obj != null else "place I visit most"]
+		"bridge":
+			if not world.build_bridge(str(project.get("pond", "")), project.get("tiles", [])):
+				_abandon_project("The bridge could not be built")
+				return {"ok": false, "note": "Could not build the bridge"}
+			note = "Built a bridge across the pond"
+	for k in bp.cost:
+		inventory[k] = int(inventory[k]) - int(bp.cost[k])
+	built_counts[bp_id] = int(built_counts.get(bp_id, 0)) + 1
+	project = {}
+	dreamer.note_salient(note)
+	return {"ok": true, "note": note}
+
+
+func _complete_structure(site: ConstructionSite) -> void:
+	var bp_id := site.blueprint
+	var obj := world.finish_construction(site)
+	known.erase(site.object_id)
+	if obj != null:
+		_learn(obj)
+	built_counts[bp_id] = int(built_counts.get(bp_id, 0)) + 1
+	project = {}
+	var note := "Finished building %s" % Blueprints.article(bp_id)
+	dreamer.note_salient(note)
+	remember_kind("insight", "%s — the first thing I have made with my own hands" % note if built_counts.size() == 1 and built_counts[bp_id] == 1 else note, "built", obj.object_id if obj != null else "")
+
+
+func _abandon_project(why: String) -> void:
+	if project.is_empty():
+		return
+	var site := world.get_object(str(project.get("site", ""))) as ConstructionSite
+	if site != null:
+		known.erase(site.object_id)
+		world.remove_object(site)
+	project = {}
+	remember_kind("insight", why, "abandon", "self", false)
+
+
+## Knows an object immediately (the agent made it), without waiting for perception.
+func _learn(obj: Interactable) -> void:
+	var mine: Dictionary = known.get(obj.object_id, {"visits": 0, "inspected": true, "unreachable_until": -1.0, "last_visit": -1e9})
+	var d := obj.describe()
+	for k in d:
+		mine[k] = d[k]
+	mine["last_seen"] = world.elapsed
+	known[obj.object_id] = mine
+
+
+## Door tile of home: a house the agent built, else a known shelter, else spawn.
+func home_tile() -> Vector2i:
+	var best: Interactable = null
+	for id in known:
+		if str(known[id].get("kind", "")) == "shelter":
+			var o := world.get_object(id)
+			if o != null and (best == null or (o.built and not best.built)):
+				best = o
+	if best == null:
+		return world.layout.spawn_tile
+	return Vector2i(best.tile_origin.x, best.tile_origin.y + best.footprint.y)
+
+
+## Nearest valid, reachable building spot around home (or the pond named in
+## `data`), preferring a comfortable distance rather than right at the door.
+func _choose_site(bp_id: String, data: Dictionary) -> Vector2i:
+	var bp := Blueprints.get_bp(bp_id)
+	var s: Array = bp.get("size", [1, 1])
+	var size := Vector2i(int(s[0]), int(s[1]))
+	var center := home_tile()
+	var min_r := 2
+	if str(bp.get("near", "")) == "water":
+		var pond := world.get_object(str(data.get("pond", "")))
+		if pond != null:
+			center = pond.center_tile()
+			min_r = maxi(pond.footprint.x, pond.footprint.y) / 2 + 2
+	var start := nav_cell()
+	for r in range(min_r, min_r + 6):
+		var ring: Array[Vector2i] = []
+		for y in range(center.y - r, center.y + r + 1):
+			for x in range(center.x - r, center.x + r + 1):
+				if maxi(absi(x - center.x), absi(y - center.y)) == r:
+					ring.append(Vector2i(x, y))
+		# Closest first; ties broken by row then column so the choice is deterministic.
+		ring.sort_custom(func(a, b): return _site_key(a, center) < _site_key(b, center))
+		for t in ring:
+			if not world.can_build(size, t).ok:
+				continue
+			var door := world.nav.nearest_walkable(world.nav.to_cell(Vector2(Vector2i(t.x, t.y + size.y) * TILE) + Vector2(TILE / 2.0, TILE / 2.0)), 1)
+			if door.x >= 0 and not world.nav.cell_path(start, door).is_empty():
+				return t
+	return Vector2i(-1, -1)
+
+
+static func _site_key(t: Vector2i, center: Vector2i) -> float:
+	return Vector2(t - center).length_squared() * 1e6 + t.y * 1e3 + t.x
+
+
+## Tiles from home toward `target_id` along the walking route, for a path.
+func _path_tiles(target_id: String) -> Array:
+	var obj := world.get_object(target_id)
+	if obj == null:
+		return []
+	var home := world.nav.nearest_walkable(world.nav.to_cell(Vector2(home_tile() * TILE) + Vector2(TILE / 2.0, TILE / 2.0)), 2)
+	if home.x < 0:
+		return []
+	var route := route_to(obj, home)
+	if route.is_empty():
+		return []
+	var out: Array = []
+	var seen_t := {}
+	for c in route.cells:
+		var t := Vector2i(floori(c.x * NavGrid.CELL / float(TILE)), floori(c.y * NavGrid.CELL / float(TILE)))
+		if seen_t.has(t):
+			continue
+		seen_t[t] = true
+		if world.layout.is_land(t) and not world.layout.is_path(t):
+			out.append([t.x, t.y])
+		if out.size() >= MAX_PATH_TILES:
+			break
+	return out
+
+
+func _maybe_dream(deep: bool) -> void:
+	if not dreamer.should_dream(world.elapsed, deep):
+		return
+	var r := dreamer.dream({"elapsed": world.elapsed, "tools": tools, "built": built_counts,
+		"ideas": ideas.map(func(i): return str(i.bp)), "project": project, "project_progress_at": _progress_at})
+	if not str(r.text).begins_with("Slept"):
+		remember_kind("dream", r.text, "dream", "self")
+	for i in r.insights:
+		remember_kind("insight", i, "insight", "self")
+	for idea in r.ideas:
+		ideas.append(idea)
+		remember_kind("insight", "Had an idea: %s, because %s" % [_verb_for(str(idea.bp)).trim_prefix("to "), idea.why], "idea", "idea:" + str(idea.bp))
+	if r.abandon != "":
+		_abandon_project(r.abandon)
 
 
 ## kind "interrupted" is logged but excluded from experience-based preference.
@@ -614,7 +1158,19 @@ func _finish(success: bool, note: String, kind: String = "outcome") -> void:
 	var target := str(action.get("target", ""))
 	journal.record(kind, a, target, success, note if note != "" else ("Completed " if success else "Failed ") + a, context())
 	world.log_line(("✓ " if success else "✗ ") + note)
+	if kind == "outcome":
+		dreamer.note_outcome({"action": a, "target": target, "success": success, "label": str(action.get("label", "")),
+			"kind": str(action.get("kind", "")), "resource": str(action.get("resource", "")), "distance": _route_tiles,
+			"cap_hit": _cap_hit, "deposited": _deposited})
+		if not success:
+			dreamer.note_salient(note)
+	_cap_hit = false
+	_deposited = 0
 	action_finished.emit(self, a, success, note)
+	var was_inside := inside_shelter
+	if a == "rest" and success and kind == "outcome":
+		# Dreaming happens at the end of a rest; deeper sleep under a roof.
+		call_deferred("_maybe_dream", was_inside)
 	if inside_shelter:
 		inside_shelter = false
 		_body.visible = true
@@ -628,13 +1184,12 @@ func _finish(success: bool, note: String, kind: String = "outcome") -> void:
 	world.mark_dirty()
 
 
-## Shelter hook: hands over stored materials (not food).
+## Shelter/storage hook: hands over materials (not food) that the active
+## project does not need.
 func take_storable() -> Dictionary:
-	var out := {}
-	for item in ["wood", "stone"]:
-		if inventory[item] > 0:
-			out[item] = inventory[item]
-			inventory[item] = 0
+	var out := storable()
+	for item in out:
+		inventory[item] = int(inventory[item]) - int(out[item])
 	return out
 
 
@@ -654,11 +1209,15 @@ func _update_animation() -> void:
 					want = "gather_food" if action.get("target") != "inventory" and _act_timer > _act_total * 0.5 else "eat"
 				"drink": want = "drink"
 				"gather":
-					match str(action.get("resource", "")):
-						"wood": want = "gather_wood"
-						"stone": want = "gather_stone"
-						_: want = "gather_food"
-				"inspect": want = "interact"
+					if action.get("kind", "") in ["shelter", "storage"]:
+						want = "interact"
+					else:
+						match str(action.get("resource", "")):
+							"wood": want = "gather_wood"
+							"stone": want = "gather_stone"
+							_: want = "gather_food"
+				"inspect", "build", "craft", "store": want = "interact"
+				"plan": want = "idle"
 				"explore", "search":
 					want = "idle"
 					# Look around while surveying.
@@ -695,6 +1254,8 @@ func to_save() -> Dictionary:
 		"known": known, "visited_regions": visited_regions,
 		"seen": Marshalls.raw_to_base64(seen), "visited": Marshalls.raw_to_base64(visited),
 		"journal": journal.to_save(), "goal": goal,
+		"tools": tools.keys(), "project": project, "ideas": ideas, "built_counts": built_counts,
+		"dreamer": dreamer.to_save(), "progress_at": _progress_at,
 	}
 
 
@@ -719,6 +1280,20 @@ func apply_save(d: Dictionary) -> void:
 	var j: Variant = d.get("journal", {})
 	if j is Dictionary:
 		journal.apply_save(j)
+	tools = {}
+	var tl: Variant = d.get("tools", [])
+	if tl is Array:
+		for t in tl:
+			if Blueprints.get_bp(str(t)).get("kind", "") == "tool":
+				tools[str(t)] = true
+	var pj: Variant = d.get("project", {})
+	project = pj if pj is Dictionary and Blueprints.get_bp(str(pj.get("bp", ""))).size() > 0 else {}
+	var idl: Variant = d.get("ideas", [])
+	ideas = (idl as Array).filter(func(i): return i is Dictionary and Blueprints.get_bp(str(i.get("bp", ""))).size() > 0) if idl is Array else []
+	var bc: Variant = d.get("built_counts", {})
+	built_counts = bc if bc is Dictionary else {}
+	dreamer.apply_save(d.get("dreamer", {}))
+	_progress_at = float(d.get("progress_at", 0.0))
 	var p: Variant = d.get("pos", null)
 	if p is Array and p.size() == 2:
 		var pos := Vector2(float(p[0]), float(p[1]))

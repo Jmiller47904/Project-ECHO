@@ -75,6 +75,12 @@ func unblock(cells: Array[Vector2i]) -> void:
 			_block_count[c] = n
 
 
+## Movement cost multiplier (1.0 normal, lower = preferred, e.g. paths).
+func set_weight(cells: Array[Vector2i], w: float) -> void:
+	for c in cells:
+		astar.set_point_weight_scale(c, w)
+
+
 func blocked_cells() -> Array:
 	return _block_count.keys()
 

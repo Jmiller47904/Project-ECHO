@@ -20,7 +20,9 @@ godot/
                        interactable.gd + tree/berry_bush/water_source/rock/shelter
   scripts/navigation/  nav_grid.gd (AStarGrid2D, ref-counted obstacles, smoothing)
   scripts/character/   echo_agent.gd, needs.gd
-  scripts/cognition/   cognition_client.gd (HTTP + validation), local_policy.gd, memory_journal.gd
+  scripts/cognition/   cognition_client.gd (HTTP + validation), local_policy.gd, deliberation.gd,
+                       dreamer.gd, memory_journal.gd
+  scripts/construction/ blueprints.gd (data), construction_site.gd, campfire.gd, storage_cache.gd
   scripts/ui/          observatory.gd, debug_overlay.gd, observer_camera.gd, observer_tools.gd
   tests/               test_runner.tscn/.gd (headless scenario suite)
 server/cognition.py    Python policy + SQLite
@@ -44,6 +46,39 @@ Godot owns all physical state. Python never receives an action it can invent:
 it may only choose among candidates. Every choice is checked again against
 the real world when the agent arrives, which is how stale beliefs turn into
 experiences such as "found the berry bush depleted".
+
+## Thinking, dreaming and making
+
+```
+ awake:  outcomes, detours, salient moments ─► Dreamer (stats, per-target reliability)
+ rest:   Dreamer.dream() ─► dream / insight memories ─► ideas [{bp, priority, why}]
+ decide: build_candidates() offers plan(idea) · gather(plan=true) · build(site) · craft · store
+         each candidate annotated with duration, effects, label
+         deliberate(): score ─► shortlist 4 ─► foresight + risk + doubt ─► choice + thoughts
+ act:    plan  ─► World.start_site() (validated spot near home/water) | path tiles | bridge span
+         build ─► ConstructionSite.perform(): deliver materials, then work ─► World.finish_construction()
+         craft ─► tool;  path ─► World.lay_path();  bridge ─► World.build_bridge()
+```
+
+* **Deliberation is mirrored**, like scoring: `deliberation.gd` and
+  `deliberate()` in `server/cognition.py`. `tests/deliberation_cases.json` is
+  checked by both test suites, so the two cannot drift apart silently.
+* **Dreaming lives in Godot only.** It needs the agent's live state (tools,
+  project, built structures) and must work offline. Its results reach Python
+  as `dream` / `insight` events, which are stored but never bias preferences.
+* **Ideas are offers, not orders.** A dream never starts work directly. It
+  adds a `plan` candidate whose urgency is curiosity plus the idea's
+  priority, admissible only while hunger and thirst are under 60 and energy
+  is at least 30. Building and crafting are admissible below 75.
+* **The world validates every change.** `World.can_build` requires dry land
+  and clear ground one tile around the footprint, so a structure can never
+  seal a passage or block a door. Bridges only span ponds (unbridged tiles
+  keep their collision). Construction sites block movement like the finished
+  building will.
+* **Persistence:** built objects and unfinished sites are saved like
+  observer-placed objects (with `extra.built`), terrain edits as
+  `terrain_edits` (path tiles, bridge spans), and the agent's tools, project,
+  ideas and dream state with the agent.
 
 ## Key decisions
 
@@ -96,9 +131,15 @@ The first long survival runs failed, and the fixes changed behaviour:
 
 ## Outstanding issues
 
-* **Tiny Swords art is not integrated.** Import it with `tools/inspect_assets.py`,
-  then write `manifest.json` from the measured inventory, map the pawn
-  animations and record the fallbacks. This is the remaining blocker for v0.2.0.
+* Construction is single-agent: sites and the project belong to whoever
+  planned them. Multiple agents would need shared or claimed sites.
+* Paths and bridges appear all at once when the work action completes, not
+  tile by tile.
+* The pack has no bridge, fire-pit or berry art, so bridges, the stone ring
+  under the campfire, berries and flowers use procedural placeholders.
+* Deliberation estimates the trip back to water or food as straight-line
+  distance × 1.25 from the option's location. It can misjudge routes around
+  long obstacles.
 * Placeholder paths render as hard-edged blocks. The `block4` autotiler has
   no inner-corner pieces, so diagonal notches show seams. Real tiles will look
   better, but inner corners need extra atlas pieces or a TileSet terrain set.

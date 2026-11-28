@@ -25,10 +25,17 @@ const TILE := 64
 
 var tile_origin := Vector2i.ZERO
 var placed_by_observer := false
+var built := false               ## created by an agent (construction)
 var region := ""
 var times_used := 0
 var _regen_acc := 0.0
 var _sprite: Node2D
+
+
+## Optional per-instance setup applied before the node enters the tree
+## (e.g. a construction site's blueprint, a house variant of the shelter).
+func configure(_d: Dictionary) -> void:
+	pass
 
 
 func place(origin: Vector2i) -> void:
@@ -78,7 +85,7 @@ func describe() -> Dictionary:
 		"x": c.x, "y": c.y, "available": available(),
 		"quantity": snappedf(quantity, 0.1), "capacity": capacity,
 		"actions": Array(actions), "region": region,
-		"placed": placed_by_observer,
+		"placed": placed_by_observer, "built": built,
 	}
 
 

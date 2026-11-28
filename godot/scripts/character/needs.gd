@@ -27,6 +27,7 @@ func satisfy(action: String, amount: float = 1.0) -> void:
 		"explore": values.curiosity = maxf(0.0, values.curiosity - 18.0 * amount)
 		"inspect": values.curiosity = maxf(0.0, values.curiosity - 12.0 * amount)
 		"gather": values.curiosity = maxf(0.0, values.curiosity - 4.0 * amount)
+		"build", "craft", "plan": values.curiosity = maxf(0.0, values.curiosity - 6.0 * amount)
 
 
 func snapshot() -> Dictionary:

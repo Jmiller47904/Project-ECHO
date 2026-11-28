@@ -18,12 +18,21 @@ static func capture(world: World) -> Dictionary:
 		objects[obj.object_id] = obj.to_save()
 		if obj.placed_by_observer:
 			placed.append({"type": obj.kind, "id": obj.object_id, "tile": [obj.tile_origin.x, obj.tile_origin.y]})
+		elif obj.built:
+			var t := obj.kind
+			if obj is Shelter and obj.label == "house":
+				t = "house"
+			var extra := {"built": true}
+			if obj is ConstructionSite:
+				extra["blueprint"] = obj.blueprint
+			placed.append({"type": t, "id": obj.object_id, "tile": [obj.tile_origin.x, obj.tile_origin.y], "extra": extra})
 	var agents: Array = []
 	for a in world.agents:
 		agents.append(a.to_save())
 	return {
 		"version": VERSION, "seed": world.layout.seed_value, "elapsed": world.elapsed,
-		"placed_serial": world.placed_serial, "objects": objects, "placed": placed,
+		"placed_serial": world.placed_serial, "built_serial": world.built_serial,
+		"terrain_edits": world.terrain_edits, "objects": objects, "placed": placed,
 		"agents": agents, "saved_at": Time.get_datetime_string_from_system(),
 	}
 
@@ -59,12 +68,24 @@ static func apply(world: World, d: Dictionary) -> void:
 	var same_world := int(d.get("seed", -1)) == world.layout.seed_value
 	world.elapsed = float(d.get("elapsed", 0.0))
 	world.placed_serial = int(d.get("placed_serial", 0))
+	world.built_serial = int(d.get("built_serial", 0))
 	if same_world:
+		world.apply_terrain_edits(d.get("terrain_edits", {}))
 		for p in d.get("placed", []):
 			if not p is Dictionary or world.get_object(str(p.get("id", ""))) != null:
 				continue
 			var t: Array = p.get("tile", [0, 0])
-			world._create_placed(str(p.type), str(p.id), Vector2i(int(t[0]), int(t[1])))
+			var extra: Variant = p.get("extra", {})
+			if not extra is Dictionary:
+				extra = {}
+			var ptype := str(p.type)
+			if extra.get("built", false):
+				# Only known buildable types; a site must name a structure blueprint.
+				if not (World.BUILT_TYPES.has(ptype) or World.SCENES.has(ptype) or ptype == "house"):
+					continue
+				if ptype == "site" and Blueprints.get_bp(str(extra.get("blueprint", ""))).get("kind", "") != "structure":
+					continue
+			world._create_placed(ptype, str(p.id), Vector2i(int(t[0]), int(t[1])), extra)
 		var states: Dictionary = d.get("objects", {})
 		for id in states:
 			var obj := world.get_object(id)

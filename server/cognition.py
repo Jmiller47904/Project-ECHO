@@ -15,7 +15,17 @@ CREATE TABLE IF NOT EXISTS places (agent TEXT, id TEXT, kind TEXT, x INTEGER, y 
 CREATE TABLE IF NOT EXISTS decisions (agent TEXT, id TEXT, at REAL, payload TEXT, PRIMARY KEY(agent,id));
 '''
 
-GOALS = {'eat':'Satisfy hunger','drink':'Quench thirst','rest':'Recover energy','explore':'Explore unfamiliar territory','gather':'Stockpile materials','inspect':'Investigate something new'}
+GOALS = {'eat':'Satisfy hunger','drink':'Quench thirst','rest':'Recover energy','explore':'Explore unfamiliar territory','gather':'Stockpile materials','inspect':'Investigate something new','plan':'Plan a project','build':'Construct something','craft':'Craft a tool'}
+NEED_KEYS = ('hunger', 'thirst', 'energy', 'curiosity')
+
+# Deliberation constants. Mirrored by godot/scripts/cognition/deliberation.gd.
+CRITICAL = 88.0       # hunger/thirst level the agent must never be caught away from relief at
+SHORTLIST = 4         # options examined in depth
+PLAN_BONUS = 22.0     # commitment to gathering what the active project still needs
+FORESIGHT = 0.25      # weight of projected wellbeing gain
+DETOUR = 1.25         # straight-line to route-length allowance when estimating a return trip
+DEFAULT_RATES = {'hunger': 0.75, 'thirst': 1.05, 'energy': -0.35, 'curiosity': 0.5}
+SPEED_TILES = 150.0 / 64.0
 
 def DRIVE(v):
     """Survival drives escalate past 55 so a distant necessity wins in time."""
@@ -26,15 +36,132 @@ def urgencies(needs):
     drive = DRIVE
     return {'eat': drive(needs['hunger']), 'drink': drive(needs['thirst']), 'rest': 100-needs['energy'],
             'explore': needs['curiosity']*0.48+12, 'inspect': needs['curiosity']*0.6+8,
-            'gather': needs['curiosity']*0.15+4}
+            'gather': needs['curiosity']*0.15+4,
+            'plan': needs['curiosity']*0.25+10, 'build': needs['curiosity']*0.1+28, 'craft': needs['curiosity']*0.1+26}
+
+def num(v, default=0.0, lo=-1e9, hi=1e9):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    return min(hi, max(lo, f)) if math.isfinite(f) else default
 
 def affordance(c):
     """Optional quality multiplier the simulator attaches to a candidate (e.g. shelter rest)."""
-    try:
-        a = float(c.get('affordance', 1.0))
-    except (TypeError, ValueError):
-        return 1.0
-    return min(3.0, max(0.0, a)) if math.isfinite(a) else 1.0
+    return num(c.get('affordance', 1.0), 1.0, 0.0, 3.0)
+
+def drive_of(c, needs, urgency):
+    a = c['action']
+    # "search" explores in order to satisfy an unmet need and borrows that need's drive.
+    if a == 'search':
+        n = c.get('need')
+        return 0.8*DRIVE(needs[n]) if n in ('hunger','thirst') else -1000
+    u = urgency.get(a, -1000)
+    if a == 'plan':
+        u += num(c.get('priority', 0), 0, 0, 30)
+    if a == 'gather' and c.get('plan') is True:
+        u += PLAN_BONUS
+    return u
+
+def admissible(c, needs, urgency):
+    a = c['action']
+    if a == 'search': return drive_of(c, needs, urgency) >= 30
+    if a not in urgency: return False
+    if a == 'eat': return needs['hunger'] >= 18
+    if a == 'drink': return needs['thirst'] >= 18
+    if a == 'plan': return needs['hunger'] < 60 and needs['thirst'] < 60 and needs['energy'] >= 30
+    if a in ('build', 'craft'): return needs['hunger'] < 75 and needs['thirst'] < 75
+    return True
+
+def reliability(c, history):
+    """1.0 for untried targets; otherwise 25%..100% from the mean outcome."""
+    h = history.get(c['target'])
+    return 1.0 if h is None else 0.25 + 0.75*(h+1)/2
+
+def duration(c):
+    d = c.get('duration')
+    return num(d, 0, 0, 3600) if d is not None else num(c['distance'], 0, 0, 1e4)/SPEED_TILES + 2.0
+
+# Expected need change per action when the simulator does not say (matches Needs.satisfy).
+DEFAULT_EFFECTS = {'eat': {'hunger': -45}, 'drink': {'thirst': -60}, 'rest': {'energy': 36},
+                   'explore': {'curiosity': -18}, 'search': {'curiosity': -18}, 'inspect': {'curiosity': -12}, 'gather': {'curiosity': -4}}
+
+def effects(c):
+    e = c.get('effects')
+    if not isinstance(e, dict):
+        e = DEFAULT_EFFECTS.get(c['action'], {})
+    return {k: num(e.get(k, 0), 0, -100, 100) for k in NEED_KEYS}
+
+def discomfort(p):
+    return DRIVE(p['hunger']) + DRIVE(p['thirst']) + 0.6*(100-p['energy']) + 0.2*p['curiosity']
+
+def label(c):
+    l = c.get('label')
+    return l[:80] if isinstance(l, str) and l else f"{c['action']} {c['target']}"
+
+def deliberate(needs, candidates, history, rates=None):
+    """Critical deliberation over the offered candidates.
+
+    1. Score every admissible candidate (drive x affordance - distance + experience).
+    2. Examine the best SHORTLIST in depth: project needs after travel and action
+       (scaled by how reliable the target has been), estimate the risk of being
+       caught far from water or food when the trip ends, and weigh project commitment.
+    3. Pick the best examined option and explain it as a chain of thoughts.
+    Returns (chosen candidate, thoughts, reason). Mirrored by deliberation.gd.
+    """
+    r = dict(DEFAULT_RATES)
+    if isinstance(rates, dict):
+        for k in NEED_KEYS:
+            if k in rates: r[k] = num(rates[k], DEFAULT_RATES[k], -10, 10)
+    urgency = urgencies(needs)
+    def base(c):
+        return drive_of(c, needs, urgency)*affordance(c) - 1.5*max(0, num(c['distance'])) + 9*history.get(c['target'], 0)
+    valid = [c for c in candidates if admissible(c, needs, urgency)]
+    if not valid:
+        valid = candidates[:1] or [{'action':'rest','target':'self','distance':0}]
+    ranked = sorted(enumerate(valid), key=lambda ic: (-base(ic[1]), ic[0]))
+    shortlist = [c for _, c in ranked[:SHORTLIST]]
+    sources = {'thirst': [c for c in candidates if c['action'] == 'drink'], 'hunger': [c for c in candidates if c['action'] == 'eat']}
+    examined = []
+    for c in shortlist:
+        t = duration(c); rel = reliability(c, history); eff = effects(c)
+        passive = {k: min(100, max(0, needs[k] + r[k]*t)) for k in NEED_KEYS}
+        proj = {k: min(100, max(0, passive[k] + eff[k]*rel)) for k in NEED_KEYS}
+        gain = discomfort(passive) - discomfort(proj)
+        risk, risk_notes = 0.0, []
+        for n in ('thirst', 'hunger'):
+            if eff[n] < 0 or not sources[n]: continue
+            back = min(math.hypot(num(c.get('x')) - num(s.get('x')), num(c.get('y')) - num(s.get('y'))) for s in sources[n])
+            eta = proj[n] + r[n]*(back*DETOUR/SPEED_TILES + 2.4)
+            if eta >= CRITICAL:
+                risk += 40 + 2*(eta - CRITICAL)
+                risk_notes.append(f"{n} would reach {min(eta, 100):.0f} before I could get back to {'water' if n == 'thirst' else 'food'}")
+        if proj['energy'] < 10 and eff['energy'] <= 0:
+            risk += 25; risk_notes.append('I would be exhausted by the end')
+        total = base(c) + FORESIGHT*gain - risk
+        examined.append({'c': c, 'base': base(c), 'gain': gain, 'risk': risk, 'notes': risk_notes, 'rel': rel, 'proj': proj, 't': t, 'total': total})
+    best = examined[0]
+    for e in examined[1:]:
+        if e['total'] > best['total']: best = e
+    chosen = best['c']
+    thoughts = ['Weighed ' + '; '.join(f"{label(e['c'])} ({e['base']:.0f})" for e in examined)]
+    for e in examined:
+        if e is not best and e['notes']:
+            thoughts.append(f"Ruled out {label(e['c'])}: " + ', '.join(e['notes']))
+    for e in examined:
+        if e['rel'] < 0.75:
+            thoughts.append(f"Doubted {label(e['c'])}: it has let me down before (reliability {e['rel']*100:.0f}%)")
+    p = best['proj']
+    thoughts.append(f"Foresaw: after {label(chosen)} (~{best['t']:.0f}s) hunger {p['hunger']:.0f}, thirst {p['thirst']:.0f}, energy {p['energy']:.0f}")
+    if best['notes']:
+        thoughts.append('Accepted the risk: ' + ', '.join(best['notes']) + ' (no safer option)')
+    if chosen.get('plan') is True or chosen['action'] in ('plan', 'build', 'craft'):
+        proj_name = chosen.get('project')
+        thoughts.append('This serves my project' + (f": {proj_name}" if isinstance(proj_name, str) and proj_name else ''))
+    thoughts.append(f"Decided to {label(chosen)}")
+    reason = (f"{chosen['action']} priority {drive_of(chosen, needs, urgency):.0f} x{affordance(chosen):.2g}; distance {chosen['distance']}; "
+              f"experience adjustment {9*history.get(chosen['target'],0):+.1f}; foresight {FORESIGHT*best['gain']:+.1f}; risk -{best['risk']:.0f}")
+    return chosen, [t[:200] for t in thoughts[:8]], reason
 
 class Brain:
     def __init__(self, path):
@@ -56,6 +183,8 @@ class Brain:
         for k in ('hunger', 'thirst', 'energy', 'curiosity'):
             if not isinstance(needs[k], (int, float)) or not math.isfinite(needs[k]) or not 0 <= needs[k] <= 100:
                 raise ValueError('invalid need')
+        if not isinstance(candidates, list) or not all(isinstance(c, dict) and isinstance(c.get('action'), str) and isinstance(c.get('target'), str) for c in candidates):
+            raise ValueError('invalid candidates')
         if len(candidates) > 400 or len(o.get('events', [])) > 1000:
             raise ValueError('too many records')
         now = time.time()
@@ -79,22 +208,9 @@ class Brain:
             history = {r['target']: r['quality'] for r in db.execute(
                 "SELECT target, AVG(CASE WHEN success THEN 1.0 ELSE -1.0 END) quality FROM episodes "
                 "WHERE agent=? AND COALESCE(json_extract(payload,'$.kind'),'outcome')='outcome' GROUP BY target", (agent,))}
-            urgency = urgencies(needs)
-            def drive_of(c):
-                # "search" explores in order to satisfy an unmet need and borrows that need's drive.
-                if c['action'] == 'search':
-                    n = c.get('need')
-                    return 0.8*DRIVE(needs[n]) if n in ('hunger','thirst') else -1000
-                return urgency.get(c['action'], -1000)
-            def score(c):
-                return drive_of(c) * affordance(c) - 1.5*max(0, float(c['distance'])) + 9*history.get(c['target'], 0)
-            def admissible(c):
-                if c['action'] == 'search': return drive_of(c) >= 30
-                return c['action'] in urgency and (c['action'] not in ('eat','drink') or needs['hunger' if c['action']=='eat' else 'thirst'] >= 18)
-            valid = [c for c in candidates if admissible(c)]
-            chosen = max(valid, key=score, default={'action':'rest','target':'self','distance':0})
+            chosen, thoughts, reason = deliberate(needs, candidates, history, o.get('rates'))
             goal = GOALS.get(chosen['action'],'Orient') if chosen['action'] != 'search' else 'Search for ' + ('water' if chosen.get('need') == 'thirst' else 'food')
-            result = {'request_id':rid,'action':chosen['action'],'target':chosen['target'],'goal':goal,'reason':f"{chosen['action']} priority {drive_of(chosen):.0f} x{affordance(chosen):.2g}; distance {chosen['distance']}; experience adjustment {9*history.get(chosen['target'],0):+.1f}",'expires_in':5}
+            result = {'request_id':rid,'action':chosen['action'],'target':chosen['target'],'goal':goal,'reason':reason,'thoughts':thoughts,'expires_in':5}
             db.execute('INSERT INTO decisions VALUES (?,?,?,?)',(agent,rid,now,json.dumps(result)))
             return {**result,'ack':ack}
 
