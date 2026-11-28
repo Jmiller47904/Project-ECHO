@@ -15,8 +15,12 @@ CREATE TABLE IF NOT EXISTS places (agent TEXT, id TEXT, kind TEXT, x INTEGER, y 
 CREATE TABLE IF NOT EXISTS decisions (agent TEXT, id TEXT, at REAL, payload TEXT, PRIMARY KEY(agent,id));
 '''
 
-GOALS = {'eat':'Satisfy hunger','drink':'Quench thirst','rest':'Recover energy','explore':'Explore unfamiliar territory','gather':'Stockpile materials','inspect':'Investigate something new','plan':'Plan a project','build':'Construct something','craft':'Craft a tool'}
-NEED_KEYS = ('hunger', 'thirst', 'energy', 'curiosity')
+GOALS = {'eat':'Satisfy hunger','drink':'Quench thirst','rest':'Recover energy','explore':'Explore unfamiliar territory','gather':'Stockpile materials','inspect':'Investigate something new','plan':'Plan a project','build':'Construct something','craft':'Craft a tool','tend':'Tend what I planted','store':'Store materials'}
+# ambition: the drive to make lasting progress. It rises slowly and only
+# achievements (building, crafting, planting, tending) satisfy it.
+NEED_KEYS = ('hunger', 'thirst', 'energy', 'curiosity', 'ambition')
+NIGHT_REST_BONUS = 25.0   # sleepiness after dark
+NIGHT_ROAM_FACTOR = 0.5   # exploring/inspecting in the dark is less attractive
 
 # Deliberation constants. Mirrored by godot/scripts/cognition/deliberation.gd.
 CRITICAL = 88.0       # hunger/thirst level the agent must never be caught away from relief at
@@ -24,7 +28,7 @@ SHORTLIST = 4         # options examined in depth
 PLAN_BONUS = 22.0     # commitment to gathering what the active project still needs
 FORESIGHT = 0.25      # weight of projected wellbeing gain
 DETOUR = 1.25         # straight-line to route-length allowance when estimating a return trip
-DEFAULT_RATES = {'hunger': 0.75, 'thirst': 1.05, 'energy': -0.35, 'curiosity': 0.5}
+DEFAULT_RATES = {'hunger': 0.75, 'thirst': 1.05, 'energy': -0.35, 'curiosity': 0.5, 'ambition': 0.12}
 SPEED_TILES = 150.0 / 64.0
 
 def DRIVE(v):
@@ -34,10 +38,12 @@ def DRIVE(v):
 def urgencies(needs):
     """Drive strength per action. Mirrored by godot/scripts/cognition/local_policy.gd."""
     drive = DRIVE
+    c, amb = needs['curiosity'], needs.get('ambition', 0)
     return {'eat': drive(needs['hunger']), 'drink': drive(needs['thirst']), 'rest': 100-needs['energy'],
-            'explore': needs['curiosity']*0.48+12, 'inspect': needs['curiosity']*0.6+8,
-            'gather': needs['curiosity']*0.15+4,
-            'plan': needs['curiosity']*0.25+10, 'build': needs['curiosity']*0.1+28, 'craft': needs['curiosity']*0.1+26}
+            'explore': c*0.48+12, 'inspect': c*0.6+8,
+            'gather': c*0.15+4,
+            'plan': c*0.25+10+amb*0.3, 'build': c*0.1+28+amb*0.25, 'craft': c*0.1+26+amb*0.25,
+            'tend': c*0.1+14+amb*0.3, 'store': c*0.1+20}
 
 def num(v, default=0.0, lo=-1e9, hi=1e9):
     try:
@@ -60,7 +66,10 @@ def drive_of(c, needs, urgency):
     if a == 'plan':
         u += num(c.get('priority', 0), 0, 0, 30)
     if a == 'gather' and c.get('plan') is True:
-        u += PLAN_BONUS
+        u += PLAN_BONUS + 0.15*needs.get('ambition', 0)
+    if c.get('night') is True:
+        if a == 'rest': u += NIGHT_REST_BONUS
+        elif a in ('explore', 'inspect'): u *= NIGHT_ROAM_FACTOR
     return u
 
 def admissible(c, needs, urgency):
@@ -70,7 +79,7 @@ def admissible(c, needs, urgency):
     if a == 'eat': return needs['hunger'] >= 18
     if a == 'drink': return needs['thirst'] >= 18
     if a == 'plan': return needs['hunger'] < 60 and needs['thirst'] < 60 and needs['energy'] >= 30
-    if a in ('build', 'craft'): return needs['hunger'] < 75 and needs['thirst'] < 75
+    if a in ('build', 'craft', 'tend'): return needs['hunger'] < 75 and needs['thirst'] < 75
     return True
 
 def reliability(c, history):
@@ -84,7 +93,9 @@ def duration(c):
 
 # Expected need change per action when the simulator does not say (matches Needs.satisfy).
 DEFAULT_EFFECTS = {'eat': {'hunger': -45}, 'drink': {'thirst': -60}, 'rest': {'energy': 36},
-                   'explore': {'curiosity': -18}, 'search': {'curiosity': -18}, 'inspect': {'curiosity': -12}, 'gather': {'curiosity': -4}}
+                   'explore': {'curiosity': -18}, 'search': {'curiosity': -18}, 'inspect': {'curiosity': -12}, 'gather': {'curiosity': -4},
+                   'plan': {'curiosity': -6, 'ambition': -6}, 'build': {'curiosity': -6, 'ambition': -8}, 'craft': {'curiosity': -6, 'ambition': -20},
+                   'tend': {'ambition': -8}}
 
 def effects(c):
     e = c.get('effects')
@@ -93,7 +104,7 @@ def effects(c):
     return {k: num(e.get(k, 0), 0, -100, 100) for k in NEED_KEYS}
 
 def discomfort(p):
-    return DRIVE(p['hunger']) + DRIVE(p['thirst']) + 0.6*(100-p['energy']) + 0.2*p['curiosity']
+    return DRIVE(p['hunger']) + DRIVE(p['thirst']) + 0.6*(100-p['energy']) + 0.2*p['curiosity'] + 0.25*p['ambition']
 
 def label(c):
     l = c.get('label')
@@ -109,6 +120,7 @@ def deliberate(needs, candidates, history, rates=None):
     3. Pick the best examined option and explain it as a chain of thoughts.
     Returns (chosen candidate, thoughts, reason). Mirrored by deliberation.gd.
     """
+    needs = {k: num(needs.get(k, 0), 0, 0, 100) for k in NEED_KEYS}
     r = dict(DEFAULT_RATES)
     if isinstance(rates, dict):
         for k in NEED_KEYS:
@@ -155,7 +167,7 @@ def deliberate(needs, candidates, history, rates=None):
     thoughts.append(f"Foresaw: after {label(chosen)} (~{best['t']:.0f}s) hunger {p['hunger']:.0f}, thirst {p['thirst']:.0f}, energy {p['energy']:.0f}")
     if best['notes']:
         thoughts.append('Accepted the risk: ' + ', '.join(best['notes']) + ' (no safer option)')
-    if chosen.get('plan') is True or chosen['action'] in ('plan', 'build', 'craft'):
+    if chosen.get('plan') is True or chosen['action'] in ('plan', 'build', 'craft', 'tend'):
         proj_name = chosen.get('project')
         thoughts.append('This serves my project' + (f": {proj_name}" if isinstance(proj_name, str) and proj_name else ''))
     thoughts.append(f"Decided to {label(chosen)}")
@@ -180,8 +192,12 @@ class Brain:
         needs, candidates = o['needs'], o['candidates']
         if not isinstance(agent, str) or not isinstance(rid, str) or not agent or not rid:
             raise ValueError('invalid identity')
-        for k in ('hunger', 'thirst', 'energy', 'curiosity'):
-            if not isinstance(needs[k], (int, float)) or not math.isfinite(needs[k]) or not 0 <= needs[k] <= 100:
+        if not isinstance(needs, dict):
+            raise ValueError('invalid needs')
+        needs = {**needs}
+        needs.setdefault('ambition', 0)   # v0.2 clients do not send ambition
+        for k in NEED_KEYS:
+            if isinstance(needs[k], bool) or not isinstance(needs[k], (int, float)) or not math.isfinite(needs[k]) or not 0 <= needs[k] <= 100:
                 raise ValueError('invalid need')
         if not isinstance(candidates, list) or not all(isinstance(c, dict) and isinstance(c.get('action'), str) and isinstance(c.get('target'), str) for c in candidates):
             raise ValueError('invalid candidates')

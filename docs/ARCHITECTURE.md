@@ -80,6 +80,26 @@ experiences such as "found the berry bush depleted".
   `terrain_edits` (path tiles, bridge spans), and the agent's tools, project,
   ideas and dream state with the agent.
 
+## Time, scarcity and progress
+
+* **Clock:** `World` derives the time of day from `elapsed` (`DAY_LENGTH`
+  600 s, starting at `START_TIME` 0.3), so saves need no extra state. A
+  `CanvasModulate` tints the world, and `World.light` drives the campfire's
+  `PointLight2D`. `night_changed` lets agents form memories of nightfall and
+  morning.
+* **Night is offered, not imposed:** Godot marks rest, explore and inspect
+  candidates with `night: true`, and both policies apply the same
+  adjustments. Perception shrinks at night unless the agent is within 4
+  tiles of a campfire.
+* **Scarcity lives in `Interactable`:** `lifetime` and `harvested` make wild
+  sources finite. `cultivated` objects never exhaust. `since_tended`
+  quarters their regrowth after a day without care, and planted trees also
+  grow more slowly when neglected. All of it is saved with the object state.
+* **Ambition is a need, not a script:** it enters the urgency of plan, build,
+  craft and tend, and the discomfort term of foresight, in both policies.
+  `Progression` defines the stages. `Dreamer` adds next-stage ideas when
+  ambition is at least 55, and renewal ideas when sources are spent.
+
 ## Key decisions
 
 * **AStarGrid2D rather than NavigationRegion2D/NavigationAgent2D.** The
@@ -133,6 +153,11 @@ The first long survival runs failed, and the fixes changed behaviour:
 
 * Construction is single-agent: sites and the project belong to whoever
   planned them. Multiple agents would need shared or claimed sites.
+* Stone does not renew. With 20 rocks of 6 stone each there is plenty for
+  now, but a very long run will exhaust it.
+* In a 60 sim-minute run ECHO reaches Thriving, so the ladder needs further
+  stages (trade, a second settlement, a family) to keep ambition meaningful
+  over days of play.
 * Paths and bridges appear all at once when the work action completes, not
   tile by tile.
 * The pack has no bridge, fire-pit or berry art, so bridges, the stone ring

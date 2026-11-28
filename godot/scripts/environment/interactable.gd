@@ -23,6 +23,17 @@ const TILE := 64
 @export var sprite_key := ""
 @export var actions: PackedStringArray = ["inspect"]
 
+## Wild sources are finite: `lifetime` is the total they can ever yield
+## (-1 = unlimited). Once spent they never regrow. Plants an agent grew are
+## `cultivated`: they never run out, but regrow at a quarter of the speed
+## unless tended at least once a day.
+@export var lifetime := -1.0
+const NEGLECT_AFTER := 600.0      ## one day
+const NEGLECT_REGEN := 0.25
+
+var harvested := 0.0
+var cultivated := false
+var since_tended := 0.0
 var tile_origin := Vector2i.ZERO
 var placed_by_observer := false
 var built := false               ## created by an agent (construction)
@@ -34,8 +45,21 @@ var _sprite: Node2D
 
 ## Optional per-instance setup applied before the node enters the tree
 ## (e.g. a construction site's blueprint, a house variant of the shelter).
-func configure(_d: Dictionary) -> void:
-	pass
+func configure(d: Dictionary) -> void:
+	if d.get("cultivated", false):
+		cultivated = true
+
+
+func exhausted() -> bool:
+	return not cultivated and lifetime > 0.0 and harvested >= lifetime
+
+
+func neglected() -> bool:
+	return cultivated and since_tended > NEGLECT_AFTER
+
+
+func needs_tending() -> bool:
+	return cultivated and since_tended > NEGLECT_AFTER * 0.5
 
 
 func place(origin: Vector2i) -> void:
@@ -84,13 +108,15 @@ func describe() -> Dictionary:
 		"id": object_id, "kind": kind, "label": label, "resource": resource_type,
 		"x": c.x, "y": c.y, "available": available(),
 		"quantity": snappedf(quantity, 0.1), "capacity": capacity,
-		"actions": Array(actions), "region": region,
+		"actions": Array(actions) + (["tend"] if cultivated else []), "region": region,
 		"placed": placed_by_observer, "built": built,
+		"exhausted": exhausted(), "cultivated": cultivated, "needs_tending": needs_tending(),
+		"yield_left": maxf(0.0, lifetime - harvested) if lifetime > 0.0 and not cultivated else -1.0,
 	}
 
 
 func supports(action: String) -> bool:
-	return actions.has(action)
+	return actions.has(action) or (action == "tend" and cultivated)
 
 
 ## Feasibility as Godot sees it *now* (the agent's belief may be stale).
@@ -99,6 +125,8 @@ func can_perform(action: String, _agent: Node) -> bool:
 		return false
 	if action == "inspect":
 		return true
+	if action == "tend":
+		return cultivated
 	return available()
 
 
@@ -109,10 +137,22 @@ func perform(action: String, agent: Node) -> Dictionary:
 	times_used += 1
 	if action == "inspect":
 		return {"success": true, "note": "Inspected a %s closely" % label, "effect": 1.0}
+	if action == "tend":
+		var was := neglected()
+		since_tended = 0.0
+		refresh_visual()
+		state_changed.emit(self)
+		return {"success": true, "note": "Tended the %s%s" % [label, " (it had been neglected)" if was else ""], "effect": 1.0}
 	quantity = maxf(0.0, quantity - 1.0)
+	harvested += 1.0
+	var result := _on_consumed(action)
+	if exhausted():
+		quantity = 0.0
+		result["note"] = str(result.get("note", "")) + "; it is spent for good"
+		result["exhausted"] = true
 	refresh_visual()
 	state_changed.emit(self)
-	return _on_consumed(action)
+	return result
 
 
 ## Override per type to describe what consuming one unit produced.
@@ -122,10 +162,13 @@ func _on_consumed(action: String) -> Dictionary:
 
 ## Advances regeneration. Called by the world with scaled simulation time.
 func simulate(dt: float) -> void:
-	if regen_per_minute <= 0.0 or quantity >= capacity:
+	if cultivated:
+		since_tended += dt
+	if regen_per_minute <= 0.0 or quantity >= capacity or exhausted():
 		return
 	var was_available := available()
-	quantity = minf(capacity, quantity + dt * regen_per_minute / 60.0)
+	var rate := regen_per_minute * (NEGLECT_REGEN if neglected() else 1.0)
+	quantity = minf(capacity, quantity + dt * rate / 60.0)
 	_regen_acc += dt
 	if available() != was_available or _regen_acc > 5.0:
 		_regen_acc = 0.0
@@ -156,12 +199,17 @@ func interaction_cells(nav: NavGrid) -> Array[Vector2i]:
 
 
 func to_save() -> Dictionary:
-	return {"quantity": quantity, "times_used": times_used}
+	return {"quantity": quantity, "times_used": times_used, "harvested": harvested, "cultivated": cultivated, "since_tended": since_tended}
 
 
 func apply_save(d: Dictionary) -> void:
 	quantity = clampf(float(d.get("quantity", quantity)), 0.0, maxf(capacity, 0.0) if capacity > 0 else 1e9)
 	times_used = int(d.get("times_used", 0))
+	harvested = maxf(0.0, float(d.get("harvested", 0.0)))
+	cultivated = cultivated or bool(d.get("cultivated", false))
+	since_tended = maxf(0.0, float(d.get("since_tended", 0.0)))
+	if exhausted():
+		quantity = 0.0
 	refresh_visual()
 
 

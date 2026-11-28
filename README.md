@@ -73,7 +73,26 @@ available, quantity, capacity, actions, region, placed`.
 ## How ECHO works
 
 * **Needs:** hunger, thirst, energy and curiosity on a 0–100 scale, with the
-  same rates as v0.1. Godot is authoritative.
+  same rates as v0.1, plus **ambition**. Ambition rises slowly whatever ECHO
+  does, and only lasting achievement satisfies it: building, crafting,
+  planting, tending, reaching a new stage of life. Godot is authoritative.
+* **Day and night:** a day lasts 10 sim-minutes and the world starts in the
+  morning. About 38% of each day is night. The world dims, ECHO sees only
+  60% as far (unless it is near its campfire, which glows), staying awake
+  tires it 1.5× faster, sleep becomes urgent, and wandering or inspecting in
+  the dark is half as attractive.
+* **Finite nature, renewable living:** wild sources run out for good. A wild
+  bush gives 8 berries in all and then withers, a tree gives 6 cuts and
+  stays a stump, and a rock gives 6 stone. Every second cut of a tree also
+  yields a seed. ECHO can plant **berry patches** (from berries) and
+  **saplings** (from seeds), which grow into trees in half a day. Planted
+  things never run out but regrow at a quarter of the speed unless ECHO
+  **tends** them at least once a day.
+* **Stages of life:** Surviving → Settling (a campfire and a tool) →
+  Sustaining (2 berry patches and 2 saplings) → Thriving (a house, a
+  storage cache and a path). When ambition is high, dreams aim at what the
+  next stage still lacks. Dreams also notice nature running out ("the wild
+  berry bushes are dying out; I must grow my own food").
 * **Perception:** a 5.5-tile radius. Discovering an object creates a memory
   ("Discovered a berry bush in Berry Meadow", "Located a water source").
   Entering a new region creates "Explored an unfamiliar area: …".
@@ -145,7 +164,10 @@ and row `counts`.
 
 ## API contract (backward compatible with v0.1)
 
-`POST /observe` takes `{agent, request_id, needs, position, visible, candidates, events, inventory?, goal?, tools?, project?, rates?}`.
+`POST /observe` takes `{agent, request_id, needs, position, visible, candidates, events, inventory?, goal?, tools?, project?, rates?, clock?, stage?}`.
+`needs` may include `ambition` (it defaults to 0 for older clients). A
+candidate may carry `night: true`, which adds sleepiness to rest and halves
+the appeal of exploring and inspecting. `tend` is a new action.
 A candidate has `action, target, distance, x, y` and optionally
 `affordance, kind, resource, need`, plus the deliberation hints `duration`
 (seconds), `effects` (expected change per need), `label`, `plan` (gathers

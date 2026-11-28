@@ -5,6 +5,9 @@ extends Interactable
 ## visible while it rests.
 
 const REST_MULTIPLIER := 1.4
+const LIGHT_RADIUS_TILES := 4.0   ## the agent sees normally this close to a fire at night
+
+var _glow: PointLight2D
 
 
 func _init() -> void:
@@ -27,6 +30,29 @@ func _build_visual() -> void:
 	ring.z_index = -1
 	add_child(ring)
 	move_child(ring, 0)
+	# Warm glow that matters after dark.
+	_glow = PointLight2D.new()
+	_glow.name = "Glow"
+	var g := GradientTexture2D.new()
+	g.width = 256
+	g.height = 256
+	g.fill = GradientTexture2D.FILL_RADIAL
+	g.fill_from = Vector2(0.5, 0.5)
+	g.fill_to = Vector2(1.0, 0.5)
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1, 0.85, 0.6, 1))
+	grad.set_color(1, Color(1, 0.6, 0.3, 0))
+	g.gradient = grad
+	_glow.texture = g
+	_glow.texture_scale = 2.4
+	_glow.color = Color(1.0, 0.78, 0.5)
+	_glow.position = Vector2(0, -14)
+	add_child(_glow)
+
+
+func _process(_delta: float) -> void:
+	if _glow != null:
+		_glow.energy = (1.0 - World.light) * 1.3 + 0.1
 
 
 func available() -> bool:

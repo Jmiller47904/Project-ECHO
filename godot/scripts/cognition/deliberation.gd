@@ -18,10 +18,12 @@ const SHORTLIST := 4
 const FORESIGHT := 0.25
 const DETOUR := 1.25
 const SPEED_TILES := 150.0 / 64.0
-const DEFAULT_RATES := {"hunger": 0.75, "thirst": 1.05, "energy": -0.35, "curiosity": 0.5}
+const DEFAULT_RATES := {"hunger": 0.75, "thirst": 1.05, "energy": -0.35, "curiosity": 0.5, "ambition": 0.12}
 const DEFAULT_EFFECTS := {"eat": {"hunger": -45.0}, "drink": {"thirst": -60.0}, "rest": {"energy": 36.0},
-	"explore": {"curiosity": -18.0}, "search": {"curiosity": -18.0}, "inspect": {"curiosity": -12.0}, "gather": {"curiosity": -4.0}}
-const KEYS := ["hunger", "thirst", "energy", "curiosity"]
+	"explore": {"curiosity": -18.0}, "search": {"curiosity": -18.0}, "inspect": {"curiosity": -12.0}, "gather": {"curiosity": -4.0},
+	"plan": {"curiosity": -6.0, "ambition": -6.0}, "build": {"curiosity": -6.0, "ambition": -8.0}, "craft": {"curiosity": -6.0, "ambition": -20.0},
+	"tend": {"ambition": -8.0}}
+const KEYS := ["hunger", "thirst", "energy", "curiosity", "ambition"]
 
 
 static func reliability(c: Dictionary, history: Dictionary) -> float:
@@ -47,7 +49,7 @@ static func effects(c: Dictionary) -> Dictionary:
 
 
 static func discomfort(p: Dictionary) -> float:
-	return LocalPolicy.drive(p.hunger) + LocalPolicy.drive(p.thirst) + 0.6 * (100.0 - p.energy) + 0.2 * p.curiosity
+	return LocalPolicy.drive(p.hunger) + LocalPolicy.drive(p.thirst) + 0.6 * (100.0 - p.energy) + 0.2 * p.curiosity + 0.25 * p.ambition
 
 
 static func label(c: Dictionary) -> String:
@@ -56,7 +58,10 @@ static func label(c: Dictionary) -> String:
 
 
 ## Returns {candidate, thoughts: Array[String], reason}.
-static func deliberate(offered: Array, needs: Dictionary, history: Dictionary, rates: Dictionary = DEFAULT_RATES) -> Dictionary:
+static func deliberate(offered: Array, raw_needs: Dictionary, history: Dictionary, rates: Dictionary = DEFAULT_RATES) -> Dictionary:
+	var needs := {}
+	for k in KEYS:
+		needs[k] = clampf(float(raw_needs.get(k, 0.0)), 0.0, 100.0)
 	var valid: Array = offered.filter(func(c): return LocalPolicy.admissible(c, needs))
 	if valid.is_empty():
 		valid = offered.slice(0, 1) if not offered.is_empty() else [{"action": "rest", "target": "self", "distance": 0}]
@@ -114,7 +119,7 @@ static func deliberate(offered: Array, needs: Dictionary, history: Dictionary, r
 	thoughts.append("Foresaw: after %s (~%.0fs) hunger %.0f, thirst %.0f, energy %.0f" % [label(chosen), best.t, p.hunger, p.thirst, p.energy])
 	if not best.notes.is_empty():
 		thoughts.append("Accepted the risk: %s (no safer option)" % ", ".join(best.notes))
-	if chosen.get("plan", false) == true or chosen.action in ["plan", "build", "craft"]:
+	if chosen.get("plan", false) == true or chosen.action in ["plan", "build", "craft", "tend"]:
 		var pn := str(chosen.get("project", ""))
 		thoughts.append("This serves my project" + (": " + pn if pn != "" else ""))
 	thoughts.append("Decided to %s" % label(chosen))
