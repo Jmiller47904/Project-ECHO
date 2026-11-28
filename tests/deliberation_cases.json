@@ -1,0 +1,75 @@
+{
+  "_comment": "Shared by tests/test_cognition.py and godot/tests/test_runner.gd: Python deliberate() and Deliberation.gd must choose the same target for every case.",
+  "cases": [
+    {
+      "name": "rules out a long survey when thirst would go critical",
+      "needs": {"hunger": 20, "thirst": 60, "energy": 80, "curiosity": 100},
+      "history": {},
+      "candidates": [
+        {"action": "explore", "target": "40,0", "distance": 4, "x": 40, "y": 0, "duration": 30, "effects": {"curiosity": -18}},
+        {"action": "drink", "target": "pond", "distance": 20, "x": 0, "y": 0, "duration": 11, "effects": {"thirst": -60}},
+        {"action": "rest", "target": "self", "distance": 0, "x": 20, "y": 0, "duration": 6, "effects": {"energy": 36}}
+      ],
+      "expect": "pond",
+      "expect_thought": "Ruled out"
+    },
+    {
+      "name": "doubts a bush that keeps failing",
+      "needs": {"hunger": 70, "thirst": 10, "energy": 90, "curiosity": 10},
+      "history": {"bush-a": -1.0},
+      "candidates": [
+        {"action": "eat", "target": "bush-a", "distance": 2, "x": 2, "y": 0, "duration": 3, "effects": {"hunger": -45}},
+        {"action": "eat", "target": "bush-b", "distance": 5, "x": 5, "y": 0, "duration": 4.5, "effects": {"hunger": -45}}
+      ],
+      "expect": "bush-b",
+      "expect_thought": "Doubted"
+    },
+    {
+      "name": "commits to gathering what the project needs",
+      "needs": {"hunger": 20, "thirst": 20, "energy": 80, "curiosity": 40},
+      "history": {},
+      "candidates": [
+        {"action": "explore", "target": "8,8", "distance": 6, "x": 8, "y": 8, "duration": 4, "effects": {"curiosity": -18}},
+        {"action": "gather", "target": "tree", "distance": 3, "x": 3, "y": 0, "duration": 4, "effects": {"curiosity": -4}, "plan": true, "project": "campfire", "resource": "wood"},
+        {"action": "gather", "target": "tree-2", "distance": 2, "x": 2, "y": 0, "duration": 3.5, "effects": {"curiosity": -4}, "resource": "wood"},
+        {"action": "drink", "target": "pond", "distance": 4, "x": 4, "y": 4, "duration": 4, "effects": {"thirst": -60}}
+      ],
+      "expect": "tree",
+      "expect_thought": "This serves my project"
+    },
+    {
+      "name": "no building while badly thirsty",
+      "needs": {"hunger": 20, "thirst": 80, "energy": 80, "curiosity": 60},
+      "history": {},
+      "candidates": [
+        {"action": "build", "target": "site", "distance": 1, "x": 1, "y": 0, "duration": 4.5, "effects": {"curiosity": -6}, "project": "campfire"},
+        {"action": "drink", "target": "pond", "distance": 9, "x": 9, "y": 0, "duration": 6, "effects": {"thirst": -60}}
+      ],
+      "expect": "pond",
+      "expect_thought": "Decided to"
+    },
+    {
+      "name": "plans an idea when comfortable",
+      "needs": {"hunger": 15, "thirst": 15, "energy": 85, "curiosity": 50},
+      "history": {},
+      "candidates": [
+        {"action": "rest", "target": "self", "distance": 0, "x": 0, "y": 0, "duration": 6, "effects": {"energy": 36}},
+        {"action": "plan", "target": "idea:campfire", "distance": 0, "x": 0, "y": 0, "duration": 1.5, "effects": {"curiosity": -6}, "priority": 18, "project": "campfire"},
+        {"action": "inspect", "target": "rock", "distance": 6, "x": 6, "y": 0, "duration": 4.4, "effects": {"curiosity": -12}}
+      ],
+      "expect": "idea:campfire",
+      "expect_thought": "This serves my project"
+    },
+    {
+      "name": "prefers the campfire over bare grass for a rest",
+      "needs": {"hunger": 10, "thirst": 10, "energy": 30, "curiosity": 5},
+      "history": {},
+      "candidates": [
+        {"action": "rest", "target": "self", "distance": 0, "x": 0, "y": 0, "duration": 6, "effects": {"energy": 36}, "affordance": 1.0},
+        {"action": "rest", "target": "fire", "distance": 3, "x": 3, "y": 0, "duration": 8.3, "effects": {"energy": 50.4}, "affordance": 1.3, "kind": "campfire"}
+      ],
+      "expect": "fire",
+      "expect_thought": "Foresaw"
+    }
+  ]
+}

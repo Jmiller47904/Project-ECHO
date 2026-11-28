@@ -1,0 +1,187 @@
+{
+  "textures": {
+    "tree_stump": {
+      "file": "res://assets/tiny_swords/resources/stump1.png",
+      "anchor": [
+        96,
+        234
+      ]
+    },
+    "rock": {
+      "file": "res://assets/tiny_swords/decorations/rock2.png",
+      "anchor": [
+        32,
+        50
+      ]
+    },
+    "shelter": {
+      "file": "res://assets/tiny_swords/buildings/house1_blue.png",
+      "anchor": [
+        64,
+        168
+      ]
+    },
+    "storage": {
+      "file": "res://assets/tiny_swords/resources/wood_pile.png",
+      "anchor": [
+        32,
+        46
+      ]
+    },
+    "house": {
+      "file": "res://assets/tiny_swords/buildings/house2_blue.png",
+      "anchor": [
+        64,
+        174
+      ]
+    }
+  },
+  "animations": {
+    "pawn": {
+      "frame_size": [
+        192,
+        192
+      ],
+      "anchor": [
+        96,
+        130
+      ],
+      "anims": {
+        "idle": {
+          "file": "res://assets/tiny_swords/characters/pawn_idle.png",
+          "frames": 8,
+          "fps": 8
+        },
+        "walk": {
+          "file": "res://assets/tiny_swords/characters/pawn_run.png",
+          "frames": 6,
+          "fps": 10
+        },
+        "gather_wood": {
+          "file": "res://assets/tiny_swords/characters/pawn_interact_axe.png",
+          "frames": 6,
+          "fps": 10
+        },
+        "gather_stone": {
+          "file": "res://assets/tiny_swords/characters/pawn_interact_pickaxe.png",
+          "frames": 6,
+          "fps": 10
+        },
+        "gather_food": {
+          "file": "res://assets/tiny_swords/characters/pawn_interact_knife.png",
+          "frames": 4,
+          "fps": 8
+        },
+        "interact": {
+          "file": "res://assets/tiny_swords/characters/pawn_interact_hammer.png",
+          "frames": 3,
+          "fps": 6
+        },
+        "idle_wood": {
+          "file": "res://assets/tiny_swords/characters/pawn_idle_wood.png",
+          "frames": 8,
+          "fps": 8
+        },
+        "walk_wood": {
+          "file": "res://assets/tiny_swords/characters/pawn_run_wood.png",
+          "frames": 6,
+          "fps": 10
+        }
+      }
+    },
+    "tree": {
+      "frame_size": [
+        192,
+        256
+      ],
+      "anchor": [
+        96,
+        234
+      ],
+      "anims": {
+        "sway": {
+          "file": "res://assets/tiny_swords/resources/tree1.png",
+          "frames": 8,
+          "fps": 6
+        }
+      }
+    },
+    "bush": {
+      "frame_size": [
+        128,
+        128
+      ],
+      "anchor": [
+        64,
+        76
+      ],
+      "anims": {
+        "sway": {
+          "file": "res://assets/tiny_swords/decorations/bush1.png",
+          "frames": 8,
+          "fps": 6
+        }
+      }
+    },
+    "foam": {
+      "frame_size": [
+        192,
+        192
+      ],
+      "anims": {
+        "loop": {
+          "file": "res://assets/tiny_swords/terrain/water_foam.png",
+          "frames": 16,
+          "fps": 10
+        }
+      }
+    },
+    "campfire": {
+      "frame_size": [
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        60
+      ],
+      "anims": {
+        "burn": {
+          "file": "res://assets/tiny_swords/effects/fire_01.png",
+          "start": 2,
+          "frames": 4,
+          "fps": 8
+        }
+      }
+    }
+  },
+  "tiles": {
+    "ground": {
+      "file": "res://assets/tiny_swords/terrain/tilemap_color1.png",
+      "tile": 64,
+      "origin": [
+        0,
+        0
+      ],
+      "layout": "block4"
+    },
+    "path": {
+      "file": "res://assets/tiny_swords/terrain/tilemap_color4.png",
+      "tile": 64,
+      "origin": [
+        0,
+        0
+      ],
+      "layout": "block4"
+    },
+    "water": {
+      "file": "res://assets/tiny_swords/terrain/water.png",
+      "tile": 64,
+      "origin": [
+        0,
+        0
+      ],
+      "layout": "single"
+    }
+  }
+}

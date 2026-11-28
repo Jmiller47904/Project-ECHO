@@ -11,16 +11,20 @@ config_version=5
 [application]
 
 config/name="Project ECHO"
-run/main_scene="res://world.tscn"
+config/version="0.2.0-dev"
+run/main_scene="res://scenes/world/world.tscn"
 config/features=PackedStringArray("4.7")
 
 [display]
 
-window/size/viewport_width=1056
-window/size/viewport_height=672
+window/size/viewport_width=1600
+window/size/viewport_height=900
 window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 
 [rendering]
 
+textures/canvas_textures/default_texture_filter=0
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+2d/snap/snap_2d_transforms_to_pixel=true

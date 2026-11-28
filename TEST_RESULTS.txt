@@ -1,14 +1,326 @@
-test_agent_isolation (test_cognition.CognitionTests.test_agent_isolation) ... ok
-test_experience_changes_choice (test_cognition.CognitionTests.test_experience_changes_choice) ... ok
-test_http_round_trip (test_cognition.CognitionTests.test_http_round_trip) ... 127.0.0.1 - - [28/Nov/2026 01:00:14] "GET /health HTTP/1.1" 200 -
-127.0.0.1 - - [28/Nov/2026 01:00:14] "POST /observe HTTP/1.1" 200 -
-127.0.0.1 - - [28/Nov/2026 01:00:14] "GET /memory?agent=echo-01 HTTP/1.1" 200 -
-ok
-test_invalid_needs (test_cognition.CognitionTests.test_invalid_needs) ... ok
-test_persistence_and_idempotency (test_cognition.CognitionTests.test_persistence_and_idempotency) ... ok
-test_thirst_priority (test_cognition.CognitionTests.test_thirst_priority) ... ok
+﻿Project ECHO test transcript - 2026-11-27 23:56
+Godot: 4.7.2.stable.official.ed1daf0bf
+Python: Python 3.14.3
 
-----------------------------------------------------------------------
-Ran 6 tests in 0.567s
+== 1. Python unit tests ==
+  test_affordance_prefers_shelter (test_cognition.CognitionTests.test_affordance_prefers_shelter) ... ok
+  test_agent_isolation (test_cognition.CognitionTests.test_agent_isolation) ... ok
+  test_bad_affordance_is_neutralised (test_cognition.CognitionTests.test_bad_affordance_is_neutralised) ... ok
+  test_critical_thirst_beats_nearby_curiosity (test_cognition.CognitionTests.test_critical_thirst_beats_nearby_curiosity) ... ok
+  test_experience_changes_choice (test_cognition.CognitionTests.test_experience_changes_choice) ... ok
+  test_hostile_candidate_fields_are_neutralised (test_cognition.CognitionTests.test_hostile_candidate_fields_are_neutralised) ... ok
+  ok
+  test_inspect_and_gather_actions (test_cognition.CognitionTests.test_inspect_and_gather_actions) ... ok
+  test_invalid_needs (test_cognition.CognitionTests.test_invalid_needs) ... ok
+  test_memories_do_not_bias_preference (test_cognition.CognitionTests.test_memories_do_not_bias_preference) ... ok
+  test_memory_counts_and_notes (test_cognition.CognitionTests.test_memory_counts_and_notes) ... ok
+  test_persistence_and_idempotency (test_cognition.CognitionTests.test_persistence_and_idempotency) ... ok
+  test_projects_wait_for_survival (test_cognition.CognitionTests.test_projects_wait_for_survival) ... ok
+  test_response_carries_bounded_thoughts (test_cognition.CognitionTests.test_response_carries_bounded_thoughts) ... ok
+  test_search_driven_by_unmet_need (test_cognition.CognitionTests.test_search_driven_by_unmet_need) ... ok
+  test_shared_deliberation_cases (test_cognition.CognitionTests.test_shared_deliberation_cases) ... ok
+  test_thirst_priority (test_cognition.CognitionTests.test_thirst_priority) ... ok
+  ----------------------------------------------------------------------
+  Ran 17 tests in 0.936s
+  OK
 
-OK
+== 2. Godot scenario tests, offline, 60 sim-minute survival ==
+  PASS  layout is deterministic for a seed  — 136 objects
+  PASS  object ids are unique
+  PASS  habitat contains trees, bushes, rocks, shelter  — { "shelter": 1, "tree": 94, "berry_bush": 21, "rock": 20 }
+  PASS  habitat has ponds, paths and flowers  — 4 ponds, 100 path tiles, 438 decor
+  PASS  all interactables expose the metadata contract
+  PASS  most interactables are reachable from spawn  — 100.0% (140/140)
+  PASS  ponds are solid deep water with walkable shore cells  — 4 ponds
+  PASS  berry bush depletes after its capacity is consumed  — quantity 0.00
+  PASS  depleted bush refuses eating
+  PASS  depleted bush changes appearance
+  PASS  berries regrow (~1 per 30 s)  — quantity 1.03
+  PASS  harvested tree becomes a stump but still blocks
+  PASS  cannot place a bush in open water
+  PASS  observer can place food sources
+  PASS  placed object is not known before perception
+  PASS  nearby placed object is perceived normally
+  PASS  distant placed object stays unknown
+  PASS  observer can introduce a pond on valid land
+  PASS  pond placement over existing water is rejected
+  PASS  local policy eats when hungry and drink is gated  — Local policy: eat priority 118 x1.0; distance 2; experience +0.0; foresight +21.4; risk -0
+  PASS  local policy learns from failed outcomes
+  PASS  unoffered Python action is rejected and falls back locally
+  PASS  offered Python action is accepted
+  PASS  response with wrong request id is rejected
+  PASS  world save writes atomically
+  PASS  needs persist
+  PASS  spatial memory persists  — 18 known
+  PASS  position persists
+  PASS  unsent events persist  — 32 queued
+  PASS  resource state persists by id
+  PASS  observer-placed objects persist
+  PASS  elapsed time persists
+  PASS  deliberation fixture loads  — C:/Users/jmill/Downloads/project_echo_v0.1/project_echo/godot/../tests/deliberation_cases.json
+  PASS  deliberation: rules out a long survey when thirst would go critical  — chose pond; Weighed explore 40,0 (54); drink pond (38); rest self (20) | Ruled out explore 40,0: thirst would reach 100 before I could get back to water | Foresaw: after drink pond (~11s) hunger 28, thirst 12, energy 76 | Decided to drink pond
+  PASS  deliberation: doubts a bush that keeps failing  — chose bush-b; Weighed eat bush-b (85); eat bush-a (81) | Doubted eat bush-a: it has let me down before (reliability 25%) | Foresaw: after eat bush-b (~5s) hunger 28, thirst 15, energy 88 | Decided to eat bush-b
+  PASS  deliberation: commits to gathering what the project needs  — chose tree; Weighed gather tree (28); explore 8,8 (22); drink pond (14); gather tree-2 (7) | Foresaw: after gather tree (~4s) hunger 23, thirst 24, energy 79 | This serves my project: campfire | Decided to gather tree
+  PASS  deliberation: no building while badly thirsty  — chose pond; Weighed drink pond (104) | Foresaw: after drink pond (~6s) hunger 25, thirst 26, energy 78 | Decided to drink pond
+  PASS  deliberation: plans an idea when comfortable  — chose idea:campfire; Weighed plan idea:campfire (41); inspect rock (29); rest self (15) | Foresaw: after plan idea:campfire (~2s) hunger 16, thirst 17, energy 84 | This serves my project: campfire | Decided to plan idea:campfire
+  PASS  deliberation: prefers the campfire over bare grass for a rest  — chose fire; Weighed rest fire (87); rest self (70) | Foresaw: after rest fire (~8s) hunger 16, thirst 19, energy 77 | Decided to rest fire
+  PASS  thoughts from Python are sanitised  — 8
+  PASS  no dream without new experience
+  PASS  dreams when rested after enough experience
+  PASS  a dream replays salient memories  — Dreamt about the time I found the berry bush unable to provide eat (depleted)
+  PASS  dreaming turns hardship into ideas  — ["campfire", "axe", "berry_patch"]
+  PASS  dreaming forms insights about unreliable places  — ["Realised I cannot count on the berry bush (3,4): it failed me 2 of 2 times"]
+  PASS  ideas and insights are not repeated  — { "text": "Slept deeply, without dreams", "insights": [], "ideas": [], "abandon": "" }
+  PASS  a stalled project is doubted and abandoned  — Gave up on the campfire: it has not progressed in a long time
+  PASS  dream state persists
+  PASS  no projects are planned before the land is known
+  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
+  PASS  candidates carry duration, effects and a label
+  PASS  planning places a construction site near home  — { "bp": "campfire", "started": 0.0, "why": "I keep resting on bare grass", "site": "built/site-campfire-001" }
+  PASS  the site blocks its footprint
+  PASS  the site refuses work without materials
+  PASS  gathering for the project is flagged as committed  — []
+  PASS  building through the agent finishes the structure  — 3 steps
+  PASS  the campfire blocks movement and is known
+  PASS  resting by the campfire restores more than the grass
+  PASS  the campfire is offered for resting
+  PASS  built structures persist
+  PASS  unfinished sites persist with their progress
+  PASS  restored sites block movement
+  PASS  crafting is offered once materials are carried
+  PASS  crafting consumes materials and grants the tool
+  PASS  the axe makes chopping faster
+  PASS  a basket raises carrying capacity
+  PASS  only surplus materials are stored  — { "wood": 2, "stone": 2 }
+  PASS  resting in the shelter keeps what the project needs
+  PASS  the shelter store is drawn on for the project
+  PASS  withdrawing yields only what the project needs  — { "wood": 2 }
+  PASS  laying a path changes the terrain  — 4 tiles
+  PASS  paths are cheaper for route planning
+  PASS  repeated detours around a pond become a bridge idea  — [{ "bp": "bridge", "priority": 14.0, "why": "I keep walking all the way around the pond", "data": { "pond": "mirror_pond/pond", "tiles": [[33, 25], [34, 25], [35, 25], [36, 25], [37, 25]] }, "key": "bridge:mirror_pond/pond:h:25" }]
+  PASS  a bridge is built across the pond
+  PASS  the bridge shortens the way across  — 557 px -> 384 px
+  PASS  the rest of the pond stays solid  — 2 collision shapes
+  PASS  paths and bridges persist
+    survival: 00:59:59 sim, outcomes { "inspect:true": 68, "rest:true": 222, "drink:true": 137, "eat:true": 114, "gather:true": 89, "plan:true": 9, "build:true": 11, "craft:true": 3, "explore:true": 32 }
+    peaks: hunger 47 thirst 49 min energy 80; explored 0% -> 72%; regions ["spawn_clearing", "wilds", "whispering_woods", "mirror_pond", "far_grove", "reed_pond"]
+    animations: ["idle", "walk", "interact", "rest→idle", "drink→interact", "gather_food", "eat→gather_food", "gather_wood", "idle_wood", "walk_wood", "gather_stone"]
+    cognition: 0 python / 686 local decisions, status 'disabled (offline mode)', 875 events queued
+  PASS  agent never enters an obstacle cell  — 0 frames
+  PASS  agent never teleports  — max step 25.0 px (limit 26.0)
+  PASS  hunger kept below starvation  — peak 47
+  PASS  thirst kept below dehydration  — peak 49
+  PASS  energy never exhausted  — min 80
+  PASS  autonomously ate and drank
+  PASS  explored beyond spawn  — 6 regions
+  PASS  formed discovery memories
+  PASS  dreamed while resting  — 25 dreams, last: Slept deeply, without dreams
+  PASS  created something of its own accord  — tools ["axe", "pickaxe", "basket"], built { "berry_patch": 2, "axe": 1, "path": 2, "storage": 1, "pickaxe": 1, "campfire": 1, "basket": 1 }
+  PASS  construction does not get stuck failing  — 0 failed builds
+  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "rest→idle", "drink→interact", "gather_food", "eat→gather_food", "gather_wood", "idle_wood", "walk_wood", "gather_stone"]
+  SUMMARY {"failed":0,"total":89}
+
+== 3. Godot scenario tests with Python online throughout (4 sim-minutes) ==
+  PASS  layout is deterministic for a seed  — 136 objects
+  PASS  object ids are unique
+  PASS  habitat contains trees, bushes, rocks, shelter  — { "shelter": 1, "tree": 94, "berry_bush": 21, "rock": 20 }
+  PASS  habitat has ponds, paths and flowers  — 4 ponds, 100 path tiles, 438 decor
+  PASS  all interactables expose the metadata contract
+  PASS  most interactables are reachable from spawn  — 100.0% (140/140)
+  PASS  ponds are solid deep water with walkable shore cells  — 4 ponds
+  PASS  berry bush depletes after its capacity is consumed  — quantity 0.00
+  PASS  depleted bush refuses eating
+  PASS  depleted bush changes appearance
+  PASS  berries regrow (~1 per 30 s)  — quantity 1.03
+  PASS  harvested tree becomes a stump but still blocks
+  PASS  cannot place a bush in open water
+  PASS  observer can place food sources
+  PASS  placed object is not known before perception
+  PASS  nearby placed object is perceived normally
+  PASS  distant placed object stays unknown
+  PASS  observer can introduce a pond on valid land
+  PASS  pond placement over existing water is rejected
+  PASS  local policy eats when hungry and drink is gated  — Local policy: eat priority 118 x1.0; distance 2; experience +0.0; foresight +21.4; risk -0
+  PASS  local policy learns from failed outcomes
+  PASS  unoffered Python action is rejected and falls back locally
+  PASS  offered Python action is accepted
+  PASS  response with wrong request id is rejected
+  PASS  world save writes atomically
+  PASS  needs persist
+  PASS  spatial memory persists  — 15 known
+  PASS  position persists
+  PASS  unsent events persist  — 1 queued
+  PASS  resource state persists by id
+  PASS  observer-placed objects persist
+  PASS  elapsed time persists
+  PASS  deliberation fixture loads  — C:/Users/jmill/Downloads/project_echo_v0.1/project_echo/godot/../tests/deliberation_cases.json
+  PASS  deliberation: rules out a long survey when thirst would go critical  — chose pond; Weighed explore 40,0 (54); drink pond (38); rest self (20) | Ruled out explore 40,0: thirst would reach 100 before I could get back to water | Foresaw: after drink pond (~11s) hunger 28, thirst 12, energy 76 | Decided to drink pond
+  PASS  deliberation: doubts a bush that keeps failing  — chose bush-b; Weighed eat bush-b (85); eat bush-a (81) | Doubted eat bush-a: it has let me down before (reliability 25%) | Foresaw: after eat bush-b (~5s) hunger 28, thirst 15, energy 88 | Decided to eat bush-b
+  PASS  deliberation: commits to gathering what the project needs  — chose tree; Weighed gather tree (28); explore 8,8 (22); drink pond (14); gather tree-2 (7) | Foresaw: after gather tree (~4s) hunger 23, thirst 24, energy 79 | This serves my project: campfire | Decided to gather tree
+  PASS  deliberation: no building while badly thirsty  — chose pond; Weighed drink pond (104) | Foresaw: after drink pond (~6s) hunger 25, thirst 26, energy 78 | Decided to drink pond
+  PASS  deliberation: plans an idea when comfortable  — chose idea:campfire; Weighed plan idea:campfire (41); inspect rock (29); rest self (15) | Foresaw: after plan idea:campfire (~2s) hunger 16, thirst 17, energy 84 | This serves my project: campfire | Decided to plan idea:campfire
+  PASS  deliberation: prefers the campfire over bare grass for a rest  — chose fire; Weighed rest fire (87); rest self (70) | Foresaw: after rest fire (~8s) hunger 16, thirst 19, energy 77 | Decided to rest fire
+  PASS  thoughts from Python are sanitised  — 8
+  PASS  no dream without new experience
+  PASS  dreams when rested after enough experience
+  PASS  a dream replays salient memories  — Dreamt about the time I found the berry bush unable to provide eat (depleted)
+  PASS  dreaming turns hardship into ideas  — ["campfire", "axe", "berry_patch"]
+  PASS  dreaming forms insights about unreliable places  — ["Realised I cannot count on the berry bush (3,4): it failed me 2 of 2 times"]
+  PASS  ideas and insights are not repeated  — { "text": "Slept deeply, without dreams", "insights": [], "ideas": [], "abandon": "" }
+  PASS  a stalled project is doubted and abandoned  — Gave up on the campfire: it has not progressed in a long time
+  PASS  dream state persists
+  PASS  no projects are planned before the land is known
+  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
+  PASS  candidates carry duration, effects and a label
+  PASS  planning places a construction site near home  — { "bp": "campfire", "started": 0.0, "why": "I keep resting on bare grass", "site": "built/site-campfire-001" }
+  PASS  the site blocks its footprint
+  PASS  the site refuses work without materials
+  PASS  gathering for the project is flagged as committed  — []
+  PASS  building through the agent finishes the structure  — 3 steps
+  PASS  the campfire blocks movement and is known
+  PASS  resting by the campfire restores more than the grass
+  PASS  the campfire is offered for resting
+  PASS  built structures persist
+  PASS  unfinished sites persist with their progress
+  PASS  restored sites block movement
+  PASS  crafting is offered once materials are carried
+  PASS  crafting consumes materials and grants the tool
+  PASS  the axe makes chopping faster
+  PASS  a basket raises carrying capacity
+  PASS  only surplus materials are stored  — { "wood": 2, "stone": 2 }
+  PASS  resting in the shelter keeps what the project needs
+  PASS  the shelter store is drawn on for the project
+  PASS  withdrawing yields only what the project needs  — { "wood": 2 }
+  PASS  laying a path changes the terrain  — 4 tiles
+  PASS  paths are cheaper for route planning
+  PASS  repeated detours around a pond become a bridge idea  — [{ "bp": "bridge", "priority": 14.0, "why": "I keep walking all the way around the pond", "data": { "pond": "mirror_pond/pond", "tiles": [[33, 25], [34, 25], [35, 25], [36, 25], [37, 25]] }, "key": "bridge:mirror_pond/pond:h:25" }]
+  PASS  a bridge is built across the pond
+  PASS  the bridge shortens the way across  — 557 px -> 384 px
+  PASS  the rest of the pond stays solid  — 2 collision shapes
+  PASS  paths and bridges persist
+    survival: 00:03:59 sim, outcomes { "inspect:true": 10, "drink:true": 6, "eat:true": 5, "rest:true": 4, "plan:true": 1, "gather:true": 2, "build:true": 1 }
+    peaks: hunger 50 thirst 51 min energy 68; explored 0% -> 27%; regions ["spawn_clearing", "wilds", "reed_pond"]
+    animations: ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle"]
+    cognition: 29 python / 0 local decisions, status 'online', 1 events queued
+  PASS  agent never enters an obstacle cell  — 0 frames
+  PASS  agent never teleports  — max step 25.0 px (limit 26.0)
+  PASS  hunger kept below starvation  — peak 50
+  PASS  thirst kept below dehydration  — peak 51
+  PASS  energy never exhausted  — min 68
+  PASS  autonomously ate and drank
+  PASS  explored beyond spawn  — 3 regions
+  PASS  formed discovery memories
+  PASS  dreamed while resting  — 3 dreams, last: Dreamt about the time I discovered a berry bush in the wilds
+  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle"]
+  PASS  decisions came from Python while online  — 29 remote / 0 local
+  PASS  Python acknowledged queued events  — 1 queued
+  SUMMARY {"failed":0,"total":89}
+  SQLite after run: {"episodes":100,"places":36,"decisions":40,"observations":40}
+  Sample persisted memories:
+    [outcome] build built/site-berry_patch-001: Delivered 2 berries to the berry patch site
+    [outcome] eat spawn_clearing/bush-02: Ate berries from a berry bush
+    [memory] return spawn_clearing/bush-02: Returned to a previously discovered berry bush
+    [dream] dream self: Dreamt about the time I discovered a berry bush in the wilds
+    [outcome] rest spawn_clearing/shelter: Rested inside the shelter
+
+== 4. SQLite persistence across a service restart ==
+  counts after restart: {"episodes":100,"places":36,"decisions":40,"observations":40} (expected equal to the counts above)
+
+== 5. Python killed mid-run (60 sim-minutes) ==
+  Python service stopped 6 s into the run
+  PASS  layout is deterministic for a seed  — 136 objects
+  PASS  object ids are unique
+  PASS  habitat contains trees, bushes, rocks, shelter  — { "shelter": 1, "tree": 94, "berry_bush": 21, "rock": 20 }
+  PASS  habitat has ponds, paths and flowers  — 4 ponds, 100 path tiles, 438 decor
+  PASS  all interactables expose the metadata contract
+  PASS  most interactables are reachable from spawn  — 100.0% (140/140)
+  PASS  ponds are solid deep water with walkable shore cells  — 4 ponds
+  PASS  berry bush depletes after its capacity is consumed  — quantity 0.00
+  PASS  depleted bush refuses eating
+  PASS  depleted bush changes appearance
+  PASS  berries regrow (~1 per 30 s)  — quantity 1.03
+  PASS  harvested tree becomes a stump but still blocks
+  PASS  cannot place a bush in open water
+  PASS  observer can place food sources
+  PASS  placed object is not known before perception
+  PASS  nearby placed object is perceived normally
+  PASS  distant placed object stays unknown
+  PASS  observer can introduce a pond on valid land
+  PASS  pond placement over existing water is rejected
+  PASS  local policy eats when hungry and drink is gated  — Local policy: eat priority 118 x1.0; distance 2; experience +0.0; foresight +21.4; risk -0
+  PASS  local policy learns from failed outcomes
+  PASS  unoffered Python action is rejected and falls back locally
+  PASS  offered Python action is accepted
+  PASS  response with wrong request id is rejected
+  PASS  world save writes atomically
+  PASS  needs persist
+  PASS  spatial memory persists  — 16 known
+  PASS  position persists
+  PASS  unsent events persist  — 0 queued
+  PASS  resource state persists by id
+  PASS  observer-placed objects persist
+  PASS  elapsed time persists
+  PASS  deliberation fixture loads  — C:/Users/jmill/Downloads/project_echo_v0.1/project_echo/godot/../tests/deliberation_cases.json
+  PASS  deliberation: rules out a long survey when thirst would go critical  — chose pond; Weighed explore 40,0 (54); drink pond (38); rest self (20) | Ruled out explore 40,0: thirst would reach 100 before I could get back to water | Foresaw: after drink pond (~11s) hunger 28, thirst 12, energy 76 | Decided to drink pond
+  PASS  deliberation: doubts a bush that keeps failing  — chose bush-b; Weighed eat bush-b (85); eat bush-a (81) | Doubted eat bush-a: it has let me down before (reliability 25%) | Foresaw: after eat bush-b (~5s) hunger 28, thirst 15, energy 88 | Decided to eat bush-b
+  PASS  deliberation: commits to gathering what the project needs  — chose tree; Weighed gather tree (28); explore 8,8 (22); drink pond (14); gather tree-2 (7) | Foresaw: after gather tree (~4s) hunger 23, thirst 24, energy 79 | This serves my project: campfire | Decided to gather tree
+  PASS  deliberation: no building while badly thirsty  — chose pond; Weighed drink pond (104) | Foresaw: after drink pond (~6s) hunger 25, thirst 26, energy 78 | Decided to drink pond
+  PASS  deliberation: plans an idea when comfortable  — chose idea:campfire; Weighed plan idea:campfire (41); inspect rock (29); rest self (15) | Foresaw: after plan idea:campfire (~2s) hunger 16, thirst 17, energy 84 | This serves my project: campfire | Decided to plan idea:campfire
+  PASS  deliberation: prefers the campfire over bare grass for a rest  — chose fire; Weighed rest fire (87); rest self (70) | Foresaw: after rest fire (~8s) hunger 16, thirst 19, energy 77 | Decided to rest fire
+  PASS  thoughts from Python are sanitised  — 8
+  PASS  no dream without new experience
+  PASS  dreams when rested after enough experience
+  PASS  a dream replays salient memories  — Dreamt about the time I found the berry bush unable to provide eat (depleted)
+  PASS  dreaming turns hardship into ideas  — ["campfire", "axe", "berry_patch"]
+  PASS  dreaming forms insights about unreliable places  — ["Realised I cannot count on the berry bush (3,4): it failed me 2 of 2 times"]
+  PASS  ideas and insights are not repeated  — { "text": "Slept deeply, without dreams", "insights": [], "ideas": [], "abandon": "" }
+  PASS  a stalled project is doubted and abandoned  — Gave up on the campfire: it has not progressed in a long time
+  PASS  dream state persists
+  PASS  no projects are planned before the land is known
+  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
+  PASS  candidates carry duration, effects and a label
+  PASS  planning places a construction site near home  — { "bp": "campfire", "started": 0.0, "why": "I keep resting on bare grass", "site": "built/site-campfire-001" }
+  PASS  the site blocks its footprint
+  PASS  the site refuses work without materials
+  PASS  gathering for the project is flagged as committed  — []
+  PASS  building through the agent finishes the structure  — 3 steps
+  PASS  the campfire blocks movement and is known
+  PASS  resting by the campfire restores more than the grass
+  PASS  the campfire is offered for resting
+  PASS  built structures persist
+  PASS  unfinished sites persist with their progress
+  PASS  restored sites block movement
+  PASS  crafting is offered once materials are carried
+  PASS  crafting consumes materials and grants the tool
+  PASS  the axe makes chopping faster
+  PASS  a basket raises carrying capacity
+  PASS  only surplus materials are stored  — { "wood": 2, "stone": 2 }
+  PASS  resting in the shelter keeps what the project needs
+  PASS  the shelter store is drawn on for the project
+  PASS  withdrawing yields only what the project needs  — { "wood": 2 }
+  PASS  laying a path changes the terrain  — 4 tiles
+  PASS  paths are cheaper for route planning
+  PASS  repeated detours around a pond become a bridge idea  — [{ "bp": "bridge", "priority": 14.0, "why": "I keep walking all the way around the pond", "data": { "pond": "mirror_pond/pond", "tiles": [[33, 25], [34, 25], [35, 25], [36, 25], [37, 25]] }, "key": "bridge:mirror_pond/pond:h:25" }]
+  PASS  a bridge is built across the pond
+  PASS  the bridge shortens the way across  — 557 px -> 384 px
+  PASS  the rest of the pond stays solid  — 2 collision shapes
+  PASS  paths and bridges persist
+    survival: 00:59:59 sim, outcomes { "inspect:true": 88, "drink:true": 132, "eat:true": 107, "rest:true": 196, "plan:true": 8, "gather:true": 44, "build:true": 8, "craft:true": 3, "explore:true": 29 }
+    peaks: hunger 48 thirst 53 min energy 69; explored 0% -> 81%; regions ["spawn_clearing", "wilds", "reed_pond", "whispering_woods", "mirror_pond", "far_grove", "berry_meadow"]
+    animations: ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle", "gather_stone", "gather_wood", "idle_wood", "walk_wood"]
+    cognition: 56 python / 560 local decisions, status 'offline - local fallback', 714 events queued
+  PASS  agent never enters an obstacle cell  — 0 frames
+  PASS  agent never teleports  — max step 25.0 px (limit 26.0)
+  PASS  hunger kept below starvation  — peak 48
+  PASS  thirst kept below dehydration  — peak 53
+  PASS  energy never exhausted  — min 69
+  PASS  autonomously ate and drank
+  PASS  explored beyond spawn  — 7 regions
+  PASS  formed discovery memories
+  PASS  dreamed while resting  — 27 dreams, last: Slept deeply, without dreams
+  PASS  created something of its own accord  — tools ["pickaxe", "axe", "basket"], built { "berry_patch": 1, "path": 2, "pickaxe": 1, "axe": 1, "storage": 1, "campfire": 1, "basket": 1 }
+  PASS  construction does not get stuck failing  — 0 failed builds
+  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle", "gather_stone", "gather_wood", "idle_wood", "walk_wood"]
+  SUMMARY {"failed":0,"total":89}
+
+Transcript files: C:\Users\jmill\AppData\Local\Temp\echo-tests-ba669840
