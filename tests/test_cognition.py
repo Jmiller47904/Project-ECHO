@@ -85,6 +85,13 @@ class CognitionTests(unittest.TestCase):
         cands = [dict(action='plan',target='idea:campfire',distance=0,priority=30), dict(action='rest',target='self',distance=0)]
         self.assertEqual(self.brain.observe(self.obs(needs=dict(hunger=70,thirst=20,energy=80,curiosity=90), candidates=cands))['action'], 'rest')
         self.assertEqual(self.brain.observe(self.obs(request_id='r2', needs=dict(hunger=20,thirst=20,energy=80,curiosity=60), candidates=cands))['action'], 'plan')
+    def test_ambition_is_optional_but_validated(self):
+        # v0.2 clients send no ambition; it defaults to 0. A bad value is rejected.
+        self.assertEqual(self.brain.observe(self.obs())['action'], 'drink')
+        with self.assertRaises(ValueError):
+            self.brain.observe(self.obs(request_id='a1', needs=dict(hunger=10,thirst=10,energy=50,curiosity=10,ambition=150)))
+        with self.assertRaises(ValueError):
+            self.brain.observe(self.obs(request_id='a2', needs=dict(hunger=10,thirst=10,energy=50,curiosity=10,ambition=True)))
     def test_invalid_needs(self):
         with self.assertRaises(ValueError): self.brain.observe(self.obs(needs=dict(hunger=101,thirst=0,energy=0,curiosity=0)))
 

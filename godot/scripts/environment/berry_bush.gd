@@ -16,6 +16,7 @@ func _init() -> void:
 	capacity = 3.0
 	quantity = 3.0
 	regen_per_minute = 2.0   # v0.1 rate: one berry per 30 s
+	lifetime = 8.0           # a wild bush gives 8 berries in all, then withers
 	sprite_key = "bush"
 	actions = ["eat", "gather", "inspect"]
 
@@ -43,4 +44,9 @@ func refresh_visual() -> void:
 			_berries.append(b)
 	for i in _berries.size():
 		_berries[i].visible = i < int(quantity)
-	_sprite.modulate = Color(0.72, 0.78, 0.68) if is_depleted() else Color.WHITE
+	if exhausted():
+		_sprite.modulate = Color(0.62, 0.52, 0.4)    # withered for good
+	elif neglected():
+		_sprite.modulate = Color(0.85, 0.82, 0.62)
+	else:
+		_sprite.modulate = Color(0.72, 0.78, 0.68) if is_depleted() else Color.WHITE

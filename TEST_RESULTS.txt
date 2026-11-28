@@ -1,4 +1,4 @@
-﻿Project ECHO test transcript - 2026-11-27 23:56
+﻿Project ECHO test transcript - 2026-11-28 00:21
 Godot: 4.7.2.stable.official.ed1daf0bf
 Python: Python 3.14.3
 
@@ -21,7 +21,7 @@ Python: Python 3.14.3
   test_shared_deliberation_cases (test_cognition.CognitionTests.test_shared_deliberation_cases) ... ok
   test_thirst_priority (test_cognition.CognitionTests.test_thirst_priority) ... ok
   ----------------------------------------------------------------------
-  Ran 17 tests in 0.936s
+  Ran 17 tests in 0.974s
   OK
 
 == 2. Godot scenario tests, offline, 60 sim-minute survival ==
@@ -64,6 +64,9 @@ Python: Python 3.14.3
   PASS  deliberation: no building while badly thirsty  — chose pond; Weighed drink pond (104) | Foresaw: after drink pond (~6s) hunger 25, thirst 26, energy 78 | Decided to drink pond
   PASS  deliberation: plans an idea when comfortable  — chose idea:campfire; Weighed plan idea:campfire (41); inspect rock (29); rest self (15) | Foresaw: after plan idea:campfire (~2s) hunger 16, thirst 17, energy 84 | This serves my project: campfire | Decided to plan idea:campfire
   PASS  deliberation: prefers the campfire over bare grass for a rest  — chose fire; Weighed rest fire (87); rest self (70) | Foresaw: after rest fire (~8s) hunger 16, thirst 19, energy 77 | Decided to rest fire
+  PASS  deliberation: sleeps at night instead of wandering in the dark  — chose self; Weighed rest self (55); explore 6,6 (13) | Foresaw: after rest self (~6s) hunger 25, thirst 26, energy 100 | Decided to rest self
+  PASS  deliberation: ambition favours making something over wandering  — chose idea:sapling; Weighed plan idea:sapling (59); explore 6,6 (27); rest self (20) | Foresaw: after plan idea:sapling (~2s) hunger 21, thirst 22, energy 79 | This serves my project: sapling | Decided to plan idea:sapling
+  PASS  deliberation: tends planted food that needs it  — chose patch; Weighed tend patch (33); inspect rock (31); rest self (20) | Foresaw: after tend patch (~3s) hunger 23, thirst 24, energy 79 | This serves my project | Decided to tend patch
   PASS  thoughts from Python are sanitised  — 8
   PASS  no dream without new experience
   PASS  dreams when rested after enough experience
@@ -74,7 +77,7 @@ Python: Python 3.14.3
   PASS  a stalled project is doubted and abandoned  — Gave up on the campfire: it has not progressed in a long time
   PASS  dream state persists
   PASS  no projects are planned before the land is known
-  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
+  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0, "ambition": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
   PASS  candidates carry duration, effects and a label
   PASS  planning places a construction site near home  — { "bp": "campfire", "started": 0.0, "why": "I keep resting on bare grass", "site": "built/site-campfire-001" }
   PASS  the site blocks its footprint
@@ -102,23 +105,55 @@ Python: Python 3.14.3
   PASS  the bridge shortens the way across  — 557 px -> 384 px
   PASS  the rest of the pond stays solid  — 2 collision shapes
   PASS  paths and bridges persist
-    survival: 00:59:59 sim, outcomes { "inspect:true": 68, "rest:true": 222, "drink:true": 137, "eat:true": 114, "gather:true": 89, "plan:true": 9, "build:true": 11, "craft:true": 3, "explore:true": 32 }
-    peaks: hunger 47 thirst 49 min energy 80; explored 0% -> 72%; regions ["spawn_clearing", "wilds", "whispering_woods", "mirror_pond", "far_grove", "reed_pond"]
+  PASS  the world starts in daylight  — Day 1 · 07:11 day
+  PASS  night falls and the light goes  — Day 1 · 20:52 night
+  PASS  morning returns on the next day  — Day 2 · 06:28 dawn
+  PASS  the agent sees less far in the dark
+  PASS  options are marked as being at night
+  PASS  night makes sleep urgent and roaming unattractive
+  PASS  staying awake at night is more tiring
+  PASS  a campfire lights up the dark  — fire at (16, 20)
+  PASS  a wild bush gives out for good  — 8 eaten
+  PASS  a spent source says so
+  PASS  cutting trees yields seeds now and then  — { "wood": 1 } { "wood": 1, "seeds": 1 }
+  PASS  a planted bush never runs out
+  PASS  a neglected planting grows slowly  — 0.50 vs 2.00
+  PASS  the agent wants to tend what it neglects
+  PASS  tending restores the planting
+  PASS  a sapling can be planted near home
+  PASS  planting turns a seed into a young tree
+  PASS  a tended sapling grows into a tree that can be cut  — growth 1.00
+  PASS  spent wild sources stay spent after a reload
+  PASS  planted trees persist as cultivated
+  PASS  life starts at Surviving
+  PASS  a fire and a tool mean Settling
+  PASS  the next stage asks for food and trees grown by hand  — { "berry_patch": 2, "sapling": 2 }
+  PASS  stages are reached in order
+  PASS  ambition grows with time
+  PASS  ambition makes projects more urgent
+  PASS  achievement satisfies ambition
+  PASS  ambition and scarcity dream of renewal  — [{ "bp": "berry_patch", "priority": 28.0, "why": "wild food is running out" }, { "bp": "sapling", "priority": 22.0, "why": "the trees will not last forever" }]
+  PASS  dreams notice nature running out  — ["Realised the wild berry bushes are dying out (3 spent for good); I must grow my own food", "Realised the trees I cut do not grow back (2 stumps); I should plant new ones"]
+  PASS  scarcity raises the priority of growing food
+    survival: 00:59:59 sim, outcomes { "inspect:true": 73, "rest:true": 202, "drink:true": 108, "eat:true": 90, "gather:true": 61, "plan:true": 15, "build:true": 26, "craft:true": 3, "tend:true": 18, "explore:true": 13 }
+    peaks: hunger 51 thirst 66 min energy 75; explored 0% -> 80%; regions ["spawn_clearing", "wilds", "reed_pond", "whispering_woods", "mirror_pond", "far_grove", "berry_meadow"]
     animations: ["idle", "walk", "interact", "rest→idle", "drink→interact", "gather_food", "eat→gather_food", "gather_wood", "idle_wood", "walk_wood", "gather_stone"]
-    cognition: 0 python / 686 local decisions, status 'disabled (offline mode)', 875 events queued
+    cognition: 0 python / 610 local decisions, status 'disabled (offline mode)', 856 events queued
   PASS  agent never enters an obstacle cell  — 0 frames
   PASS  agent never teleports  — max step 25.0 px (limit 26.0)
-  PASS  hunger kept below starvation  — peak 47
-  PASS  thirst kept below dehydration  — peak 49
-  PASS  energy never exhausted  — min 80
+  PASS  hunger kept below starvation  — peak 51
+  PASS  thirst kept below dehydration  — peak 66
+  PASS  energy never exhausted  — min 75
   PASS  autonomously ate and drank
-  PASS  explored beyond spawn  — 6 regions
+  PASS  explored beyond spawn  — 7 regions
   PASS  formed discovery memories
-  PASS  dreamed while resting  — 25 dreams, last: Slept deeply, without dreams
-  PASS  created something of its own accord  — tools ["axe", "pickaxe", "basket"], built { "berry_patch": 2, "axe": 1, "path": 2, "storage": 1, "pickaxe": 1, "campfire": 1, "basket": 1 }
+  PASS  dreamed while resting  — 38 dreams, last: Slept deeply, without dreams
+  PASS  created something of its own accord  — tools ["axe", "pickaxe", "basket"], built { "berry_patch": 4, "axe": 1, "sapling": 4, "path": 1, "campfire": 1, "pickaxe": 1, "storage": 1, "basket": 1, "house": 1 }
   PASS  construction does not get stuck failing  — 0 failed builds
+  PASS  lived through several days and nights  — Day 7 · 07:11 day
+  PASS  moved beyond mere survival  — Thriving
   PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "rest→idle", "drink→interact", "gather_food", "eat→gather_food", "gather_wood", "idle_wood", "walk_wood", "gather_stone"]
-  SUMMARY {"failed":0,"total":89}
+  SUMMARY {"failed":0,"total":124}
 
 == 3. Godot scenario tests with Python online throughout (4 sim-minutes) ==
   PASS  layout is deterministic for a seed  — 136 objects
@@ -147,9 +182,9 @@ Python: Python 3.14.3
   PASS  response with wrong request id is rejected
   PASS  world save writes atomically
   PASS  needs persist
-  PASS  spatial memory persists  — 15 known
+  PASS  spatial memory persists  — 18 known
   PASS  position persists
-  PASS  unsent events persist  — 1 queued
+  PASS  unsent events persist  — 2 queued
   PASS  resource state persists by id
   PASS  observer-placed objects persist
   PASS  elapsed time persists
@@ -160,6 +195,9 @@ Python: Python 3.14.3
   PASS  deliberation: no building while badly thirsty  — chose pond; Weighed drink pond (104) | Foresaw: after drink pond (~6s) hunger 25, thirst 26, energy 78 | Decided to drink pond
   PASS  deliberation: plans an idea when comfortable  — chose idea:campfire; Weighed plan idea:campfire (41); inspect rock (29); rest self (15) | Foresaw: after plan idea:campfire (~2s) hunger 16, thirst 17, energy 84 | This serves my project: campfire | Decided to plan idea:campfire
   PASS  deliberation: prefers the campfire over bare grass for a rest  — chose fire; Weighed rest fire (87); rest self (70) | Foresaw: after rest fire (~8s) hunger 16, thirst 19, energy 77 | Decided to rest fire
+  PASS  deliberation: sleeps at night instead of wandering in the dark  — chose self; Weighed rest self (55); explore 6,6 (13) | Foresaw: after rest self (~6s) hunger 25, thirst 26, energy 100 | Decided to rest self
+  PASS  deliberation: ambition favours making something over wandering  — chose idea:sapling; Weighed plan idea:sapling (59); explore 6,6 (27); rest self (20) | Foresaw: after plan idea:sapling (~2s) hunger 21, thirst 22, energy 79 | This serves my project: sapling | Decided to plan idea:sapling
+  PASS  deliberation: tends planted food that needs it  — chose patch; Weighed tend patch (33); inspect rock (31); rest self (20) | Foresaw: after tend patch (~3s) hunger 23, thirst 24, energy 79 | This serves my project | Decided to tend patch
   PASS  thoughts from Python are sanitised  — 8
   PASS  no dream without new experience
   PASS  dreams when rested after enough experience
@@ -170,7 +208,7 @@ Python: Python 3.14.3
   PASS  a stalled project is doubted and abandoned  — Gave up on the campfire: it has not progressed in a long time
   PASS  dream state persists
   PASS  no projects are planned before the land is known
-  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
+  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0, "ambition": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
   PASS  candidates carry duration, effects and a label
   PASS  planning places a construction site near home  — { "bp": "campfire", "started": 0.0, "why": "I keep resting on bare grass", "site": "built/site-campfire-001" }
   PASS  the site blocks its footprint
@@ -198,33 +236,63 @@ Python: Python 3.14.3
   PASS  the bridge shortens the way across  — 557 px -> 384 px
   PASS  the rest of the pond stays solid  — 2 collision shapes
   PASS  paths and bridges persist
-    survival: 00:03:59 sim, outcomes { "inspect:true": 10, "drink:true": 6, "eat:true": 5, "rest:true": 4, "plan:true": 1, "gather:true": 2, "build:true": 1 }
-    peaks: hunger 50 thirst 51 min energy 68; explored 0% -> 27%; regions ["spawn_clearing", "wilds", "reed_pond"]
+  PASS  the world starts in daylight  — Day 1 · 07:11 day
+  PASS  night falls and the light goes  — Day 1 · 20:52 night
+  PASS  morning returns on the next day  — Day 2 · 06:28 dawn
+  PASS  the agent sees less far in the dark
+  PASS  options are marked as being at night
+  PASS  night makes sleep urgent and roaming unattractive
+  PASS  staying awake at night is more tiring
+  PASS  a campfire lights up the dark  — fire at (16, 20)
+  PASS  a wild bush gives out for good  — 8 eaten
+  PASS  a spent source says so
+  PASS  cutting trees yields seeds now and then  — { "wood": 1 } { "wood": 1, "seeds": 1 }
+  PASS  a planted bush never runs out
+  PASS  a neglected planting grows slowly  — 0.50 vs 2.00
+  PASS  the agent wants to tend what it neglects
+  PASS  tending restores the planting
+  PASS  a sapling can be planted near home
+  PASS  planting turns a seed into a young tree
+  PASS  a tended sapling grows into a tree that can be cut  — growth 1.00
+  PASS  spent wild sources stay spent after a reload
+  PASS  planted trees persist as cultivated
+  PASS  life starts at Surviving
+  PASS  a fire and a tool mean Settling
+  PASS  the next stage asks for food and trees grown by hand  — { "berry_patch": 2, "sapling": 2 }
+  PASS  stages are reached in order
+  PASS  ambition grows with time
+  PASS  ambition makes projects more urgent
+  PASS  achievement satisfies ambition
+  PASS  ambition and scarcity dream of renewal  — [{ "bp": "berry_patch", "priority": 28.0, "why": "wild food is running out" }, { "bp": "sapling", "priority": 22.0, "why": "the trees will not last forever" }]
+  PASS  dreams notice nature running out  — ["Realised the wild berry bushes are dying out (3 spent for good); I must grow my own food", "Realised the trees I cut do not grow back (2 stumps); I should plant new ones"]
+  PASS  scarcity raises the priority of growing food
+    survival: 00:03:59 sim, outcomes { "inspect:true": 9, "drink:true": 6, "eat:true": 5, "rest:true": 4, "plan:true": 1, "gather:true": 2, "build:true": 2 }
+    peaks: hunger 48 thirst 52 min energy 69; explored 0% -> 22%; regions ["spawn_clearing", "wilds", "reed_pond"]
     animations: ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle"]
     cognition: 29 python / 0 local decisions, status 'online', 1 events queued
   PASS  agent never enters an obstacle cell  — 0 frames
   PASS  agent never teleports  — max step 25.0 px (limit 26.0)
-  PASS  hunger kept below starvation  — peak 50
-  PASS  thirst kept below dehydration  — peak 51
-  PASS  energy never exhausted  — min 68
+  PASS  hunger kept below starvation  — peak 48
+  PASS  thirst kept below dehydration  — peak 52
+  PASS  energy never exhausted  — min 69
   PASS  autonomously ate and drank
   PASS  explored beyond spawn  — 3 regions
   PASS  formed discovery memories
-  PASS  dreamed while resting  — 3 dreams, last: Dreamt about the time I discovered a berry bush in the wilds
+  PASS  dreamed while resting  — 3 dreams, last: Dreamt about the time I planted a berry patch
   PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle"]
   PASS  decisions came from Python while online  — 29 remote / 0 local
   PASS  Python acknowledged queued events  — 1 queued
-  SUMMARY {"failed":0,"total":89}
-  SQLite after run: {"episodes":100,"places":36,"decisions":40,"observations":40}
+  SUMMARY {"failed":0,"total":122}
+  SQLite after run: {"episodes":91,"places":26,"decisions":40,"observations":40}
   Sample persisted memories:
-    [outcome] build built/site-berry_patch-001: Delivered 2 berries to the berry patch site
+    [outcome] drink spawn_clearing/pond: Drank from a pond
+    [outcome] inspect wilds/tree-05: Inspected a tree closely
+    [outcome] inspect wilds/tree-03: Inspected a tree closely
+    [memory] discover reed_pond/tree-06: Discovered a tree in Reed Pond
     [outcome] eat spawn_clearing/bush-02: Ate berries from a berry bush
-    [memory] return spawn_clearing/bush-02: Returned to a previously discovered berry bush
-    [dream] dream self: Dreamt about the time I discovered a berry bush in the wilds
-    [outcome] rest spawn_clearing/shelter: Rested inside the shelter
 
 == 4. SQLite persistence across a service restart ==
-  counts after restart: {"episodes":100,"places":36,"decisions":40,"observations":40} (expected equal to the counts above)
+  counts after restart: {"episodes":91,"places":26,"decisions":40,"observations":40} (expected equal to the counts above)
 
 == 5. Python killed mid-run (60 sim-minutes) ==
   Python service stopped 6 s into the run
@@ -254,7 +322,7 @@ Python: Python 3.14.3
   PASS  response with wrong request id is rejected
   PASS  world save writes atomically
   PASS  needs persist
-  PASS  spatial memory persists  — 16 known
+  PASS  spatial memory persists  — 17 known
   PASS  position persists
   PASS  unsent events persist  — 0 queued
   PASS  resource state persists by id
@@ -267,6 +335,9 @@ Python: Python 3.14.3
   PASS  deliberation: no building while badly thirsty  — chose pond; Weighed drink pond (104) | Foresaw: after drink pond (~6s) hunger 25, thirst 26, energy 78 | Decided to drink pond
   PASS  deliberation: plans an idea when comfortable  — chose idea:campfire; Weighed plan idea:campfire (41); inspect rock (29); rest self (15) | Foresaw: after plan idea:campfire (~2s) hunger 16, thirst 17, energy 84 | This serves my project: campfire | Decided to plan idea:campfire
   PASS  deliberation: prefers the campfire over bare grass for a rest  — chose fire; Weighed rest fire (87); rest self (70) | Foresaw: after rest fire (~8s) hunger 16, thirst 19, energy 77 | Decided to rest fire
+  PASS  deliberation: sleeps at night instead of wandering in the dark  — chose self; Weighed rest self (55); explore 6,6 (13) | Foresaw: after rest self (~6s) hunger 25, thirst 26, energy 100 | Decided to rest self
+  PASS  deliberation: ambition favours making something over wandering  — chose idea:sapling; Weighed plan idea:sapling (59); explore 6,6 (27); rest self (20) | Foresaw: after plan idea:sapling (~2s) hunger 21, thirst 22, energy 79 | This serves my project: sapling | Decided to plan idea:sapling
+  PASS  deliberation: tends planted food that needs it  — chose patch; Weighed tend patch (33); inspect rock (31); rest self (20) | Foresaw: after tend patch (~3s) hunger 23, thirst 24, energy 79 | This serves my project | Decided to tend patch
   PASS  thoughts from Python are sanitised  — 8
   PASS  no dream without new experience
   PASS  dreams when rested after enough experience
@@ -277,7 +348,7 @@ Python: Python 3.14.3
   PASS  a stalled project is doubted and abandoned  — Gave up on the campfire: it has not progressed in a long time
   PASS  dream state persists
   PASS  no projects are planned before the land is known
-  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
+  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0, "ambition": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
   PASS  candidates carry duration, effects and a label
   PASS  planning places a construction site near home  — { "bp": "campfire", "started": 0.0, "why": "I keep resting on bare grass", "site": "built/site-campfire-001" }
   PASS  the site blocks its footprint
@@ -305,22 +376,54 @@ Python: Python 3.14.3
   PASS  the bridge shortens the way across  — 557 px -> 384 px
   PASS  the rest of the pond stays solid  — 2 collision shapes
   PASS  paths and bridges persist
-    survival: 00:59:59 sim, outcomes { "inspect:true": 88, "drink:true": 132, "eat:true": 107, "rest:true": 196, "plan:true": 8, "gather:true": 44, "build:true": 8, "craft:true": 3, "explore:true": 29 }
-    peaks: hunger 48 thirst 53 min energy 69; explored 0% -> 81%; regions ["spawn_clearing", "wilds", "reed_pond", "whispering_woods", "mirror_pond", "far_grove", "berry_meadow"]
+  PASS  the world starts in daylight  — Day 1 · 07:11 day
+  PASS  night falls and the light goes  — Day 1 · 20:52 night
+  PASS  morning returns on the next day  — Day 2 · 06:28 dawn
+  PASS  the agent sees less far in the dark
+  PASS  options are marked as being at night
+  PASS  night makes sleep urgent and roaming unattractive
+  PASS  staying awake at night is more tiring
+  PASS  a campfire lights up the dark  — fire at (16, 20)
+  PASS  a wild bush gives out for good  — 8 eaten
+  PASS  a spent source says so
+  PASS  cutting trees yields seeds now and then  — { "wood": 1 } { "wood": 1, "seeds": 1 }
+  PASS  a planted bush never runs out
+  PASS  a neglected planting grows slowly  — 0.50 vs 2.00
+  PASS  the agent wants to tend what it neglects
+  PASS  tending restores the planting
+  PASS  a sapling can be planted near home
+  PASS  planting turns a seed into a young tree
+  PASS  a tended sapling grows into a tree that can be cut  — growth 1.00
+  PASS  spent wild sources stay spent after a reload
+  PASS  planted trees persist as cultivated
+  PASS  life starts at Surviving
+  PASS  a fire and a tool mean Settling
+  PASS  the next stage asks for food and trees grown by hand  — { "berry_patch": 2, "sapling": 2 }
+  PASS  stages are reached in order
+  PASS  ambition grows with time
+  PASS  ambition makes projects more urgent
+  PASS  achievement satisfies ambition
+  PASS  ambition and scarcity dream of renewal  — [{ "bp": "berry_patch", "priority": 28.0, "why": "wild food is running out" }, { "bp": "sapling", "priority": 22.0, "why": "the trees will not last forever" }]
+  PASS  dreams notice nature running out  — ["Realised the wild berry bushes are dying out (3 spent for good); I must grow my own food", "Realised the trees I cut do not grow back (2 stumps); I should plant new ones"]
+  PASS  scarcity raises the priority of growing food
+    survival: 00:59:59 sim, outcomes { "inspect:true": 59, "drink:true": 99, "eat:true": 83, "rest:true": 179, "plan:true": 15, "gather:true": 52, "build:true": 25, "craft:true": 3, "explore:true": 22, "tend:true": 15, "store:true": 2 }
+    peaks: hunger 57 thirst 70 min energy 68; explored 0% -> 69%; regions ["spawn_clearing", "wilds", "whispering_woods", "reed_pond", "berry_meadow", "mirror_pond"]
     animations: ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle", "gather_stone", "gather_wood", "idle_wood", "walk_wood"]
-    cognition: 56 python / 560 local decisions, status 'offline - local fallback', 714 events queued
+    cognition: 46 python / 509 local decisions, status 'offline - local fallback', 684 events queued
   PASS  agent never enters an obstacle cell  — 0 frames
   PASS  agent never teleports  — max step 25.0 px (limit 26.0)
-  PASS  hunger kept below starvation  — peak 48
-  PASS  thirst kept below dehydration  — peak 53
-  PASS  energy never exhausted  — min 69
+  PASS  hunger kept below starvation  — peak 57
+  PASS  thirst kept below dehydration  — peak 70
+  PASS  energy never exhausted  — min 68
   PASS  autonomously ate and drank
-  PASS  explored beyond spawn  — 7 regions
+  PASS  explored beyond spawn  — 6 regions
   PASS  formed discovery memories
-  PASS  dreamed while resting  — 27 dreams, last: Slept deeply, without dreams
-  PASS  created something of its own accord  — tools ["pickaxe", "axe", "basket"], built { "berry_patch": 1, "path": 2, "pickaxe": 1, "axe": 1, "storage": 1, "campfire": 1, "basket": 1 }
+  PASS  dreamed while resting  — 39 dreams, last: Slept deeply, without dreams
+  PASS  created something of its own accord  — tools ["axe", "basket", "pickaxe"], built { "berry_patch": 4, "path": 1, "campfire": 1, "axe": 1, "sapling": 4, "basket": 1, "pickaxe": 1, "storage": 1, "house": 1 }
   PASS  construction does not get stuck failing  — 0 failed builds
+  PASS  lived through several days and nights  — Day 7 · 07:11 day
+  PASS  moved beyond mere survival  — Thriving
   PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle", "gather_stone", "gather_wood", "idle_wood", "walk_wood"]
-  SUMMARY {"failed":0,"total":89}
+  SUMMARY {"failed":0,"total":124}
 
-Transcript files: C:\Users\jmill\AppData\Local\Temp\echo-tests-ba669840
+Transcript files: C:\Users\jmill\AppData\Local\Temp\echo-tests-4de72d67

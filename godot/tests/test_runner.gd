@@ -9,7 +9,7 @@ extends Node
 const WORLD := preload("res://scenes/world/world.tscn")
 
 ## Fewer recorded checks than this means a test section crashed part-way.
-const EXPECTED_MIN_CHECKS := 70
+const EXPECTED_MIN_CHECKS := 100
 
 var results: Array = []
 var survival_minutes := 20.0
@@ -58,6 +58,9 @@ func _run() -> void:
 	await test_construction()
 	await test_tools_and_storage()
 	await test_paths_and_bridges()
+	await test_day_and_night()
+	await test_finite_and_renewable()
+	test_progress()
 	await test_survival()
 	if results.size() < EXPECTED_MIN_CHECKS:
 		check("all test sections ran", false, "only %d checks recorded; a test crashed" % results.size())
@@ -412,6 +415,139 @@ func test_paths_and_bridges() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
+func test_day_and_night() -> void:
+	var w := await _spawn_world()
+	var agent := w.primary_agent()
+	agent.set_physics_process(false)
+	check("the world starts in daylight", not w.is_night() and w.light_level() == 1.0 and w.day_number() == 1, w.clock_text())
+	var to_night := (World.NIGHT_START + 0.05 - World.START_TIME) * World.DAY_LENGTH
+	w.elapsed = to_night
+	check("night falls and the light goes", w.is_night() and w.light_level() == 0.0, w.clock_text())
+	w.elapsed = to_night + 0.4 * World.DAY_LENGTH
+	check("morning returns on the next day", not w.is_night() and w.day_number() == 2, w.clock_text())
+	w.elapsed = to_night
+	check("the agent sees less far in the dark", is_equal_approx(agent.perception_tiles(), EchoAgent.PERCEPTION_TILES * EchoAgent.NIGHT_SIGHT))
+	var cands := agent.build_candidates()
+	var rest: Array = cands.filter(func(c): return c.action == "rest" and c.target == "self")
+	check("options are marked as being at night", rest.size() == 1 and rest[0].get("night", false) == true)
+	var n := {"hunger": 20.0, "thirst": 20.0, "energy": 60.0, "curiosity": 60.0, "ambition": 10.0}
+	var day_rest := LocalPolicy.candidate_urgency({"action": "rest", "target": "self"}, n)
+	var night_rest := LocalPolicy.candidate_urgency({"action": "rest", "target": "self", "night": true}, n)
+	var night_roam := LocalPolicy.candidate_urgency({"action": "explore", "target": "1,1", "night": true}, n)
+	check("night makes sleep urgent and roaming unattractive", night_rest > day_rest + 20.0 and night_roam < LocalPolicy.urgency("explore", n) * 0.6)
+	var tired := Needs.new()
+	var rested := Needs.new()
+	tired.tick(10.0, false, false, true)
+	rested.tick(10.0, false, false, false)
+	check("staying awake at night is more tiring", tired.values.energy < rested.values.energy)
+	var spot := _free_tile(w, agent.tile(), 1)
+	w._spawn("campfire", "test/fire", spot, "spawn_clearing", false, Vector2i.ZERO, {"built": true})
+	check("a campfire lights up the dark", is_equal_approx(agent.perception_tiles(), EchoAgent.PERCEPTION_TILES) or spot.distance_to(agent.tile()) > Campfire.LIGHT_RADIUS_TILES, "fire at %s" % spot)
+	await _free_world(w)
+
+
+func test_finite_and_renewable() -> void:
+	var w := await _spawn_world()
+	var agent := w.primary_agent()
+	agent.set_physics_process(false)
+	var bush: BerryBush = w.interactables().filter(func(o): return o is BerryBush and not o.cultivated)[0]
+	var eaten := 0
+	for i in 20:
+		if bush.exhausted():
+			break
+		bush.quantity = maxf(bush.quantity, 1.0)
+		if bush.perform("eat", null).success:
+			eaten += 1
+	bush.simulate(2000.0)
+	check("a wild bush gives out for good", eaten == int(bush.lifetime) and bush.exhausted() and not bush.available() and bush.quantity == 0.0, "%d eaten" % eaten)
+	check("a spent source says so", bush.describe().exhausted == true and bush.describe().yield_left == 0.0)
+	var tree: TreeResource = w.interactables().filter(func(o): return o is TreeResource)[0]
+	var y1: Dictionary = tree.perform("gather", null).get("yield", {})
+	var y2: Dictionary = tree.perform("gather", null).get("yield", {})
+	check("cutting trees yields seeds now and then", not y1.has("seeds") and y2.get("seeds", 0) == 1, "%s %s" % [y1, y2])
+	# A cultivated bush never runs out but needs tending.
+	var patch := w._spawn("berry_bush", "test/patch", _free_tile(w, agent.tile(), 3), "spawn_clearing", false, Vector2i.ZERO, {"built": true, "cultivated": true}) as BerryBush
+	for i in 20:
+		patch.quantity = 3.0
+		patch.perform("eat", null)
+	check("a planted bush never runs out", not patch.exhausted() and patch.harvested >= 20.0)
+	patch.quantity = 0.0
+	patch.since_tended = 0.0
+	patch.simulate(60.0)
+	var tended_growth := patch.quantity
+	patch.quantity = 0.0
+	patch.since_tended = Interactable.NEGLECT_AFTER + 1.0
+	patch.simulate(60.0)
+	check("a neglected planting grows slowly", patch.neglected() and patch.quantity < tended_growth * 0.5, "%.2f vs %.2f" % [patch.quantity, tended_growth])
+	agent._learn(patch)
+	check("the agent wants to tend what it neglects", agent.build_candidates().any(func(c): return c.action == "tend" and c.target == patch.object_id))
+	check("tending restores the planting", patch.perform("tend", agent).success and not patch.neglected())
+	# Seeds become a sapling, then a tree.
+	agent.needs.load_values({"hunger": 10, "thirst": 10, "energy": 90, "curiosity": 50})
+	agent.project = {}
+	var site := w.start_site("sapling", agent._choose_site("sapling", {}))
+	check("a sapling can be planted near home", site != null)
+	if site != null:
+		agent.project = {"bp": "sapling", "site": site.object_id, "started": 0.0}
+		agent.inventory.seeds = 1
+		var sid := site.object_id
+		for i in 4:
+			if w.get_object(sid) == null:
+				break
+			agent.action = {"action": "build", "target": sid, "kind": "site", "distance": 0}
+			agent._target = site
+			agent._complete()
+		var young: Array = w.interactables().filter(func(o): return o is TreeResource and o.cultivated)
+		check("planting turns a seed into a young tree", young.size() == 1 and young[0].growing() and not young[0].available() and agent.inventory.seeds == 0)
+		if not young.is_empty():
+			var t: TreeResource = young[0]
+			t.simulate(TreeResource.GROW_TIME * 0.5)
+			t.since_tended = 0.0
+			t.simulate(TreeResource.GROW_TIME * 0.6)
+			check("a tended sapling grows into a tree that can be cut", not t.growing() and t.available() and t.label == "tree", "growth %.2f" % t.growth)
+			# Finite and planted state persists.
+			var path := "user://test_renew.json"
+			SaveManager.write(path, SaveManager.capture(w))
+			var ids := [bush.object_id, t.object_id]
+			await _free_world(w)
+			var w2 := await _spawn_world()
+			SaveManager.apply(w2, SaveManager.read(path))
+			var b2 := w2.get_object(ids[0])
+			var t2 := w2.get_object(ids[1]) as TreeResource
+			check("spent wild sources stay spent after a reload", b2 != null and b2.exhausted() and not b2.available())
+			check("planted trees persist as cultivated", t2 != null and t2.cultivated and not t2.growing())
+			await _free_world(w2)
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+			return
+	await _free_world(w)
+
+
+func test_progress() -> void:
+	check("life starts at Surviving", Progression.stage_index({}, {}) == 0)
+	check("a fire and a tool mean Settling", Progression.stage_index({"campfire": 1}, {"axe": true}) == 1)
+	var nxt := Progression.next_missing({"campfire": 1}, {"axe": true})
+	check("the next stage asks for food and trees grown by hand", nxt == {"berry_patch": 2, "sapling": 2}, str(nxt))
+	check("stages are reached in order", Progression.stage_index({"house": 1, "storage": 1, "path": 1}, {}) == 0)
+	var n := Needs.new()
+	var before := float(n.values.ambition)
+	n.tick(100.0, false)
+	check("ambition grows with time", n.values.ambition > before + 10.0)
+	var calm := {"hunger": 20.0, "thirst": 20.0, "energy": 80.0, "curiosity": 40.0, "ambition": 0.0}
+	var driven := calm.duplicate()
+	driven.ambition = 90.0
+	check("ambition makes projects more urgent", LocalPolicy.urgency("plan", driven) > LocalPolicy.urgency("plan", calm) + 20.0)
+	n.satisfy("achieve")
+	check("achievement satisfies ambition", n.values.ambition < before + 10.0 - 15.0)
+	var d := Dreamer.new()
+	var r := d.dream({"elapsed": 1.0, "ambition": 80.0, "next": {"berry_patch": 2, "sapling": 2}, "next_stage": "Sustaining", "seeds": 1,
+		"exhausted": {"berry_bush": 3, "tree": 2}, "tools": {}, "built": {}, "ideas": [], "project": {}})
+	var bps: Array = r.ideas.map(func(i): return i.bp)
+	check("ambition and scarcity dream of renewal", bps.has("berry_patch") and bps.has("sapling"), str(r.ideas))
+	check("dreams notice nature running out", r.insights.any(func(t): return str(t).contains("dying out")) and r.insights.any(func(t): return str(t).contains("do not grow back")), str(r.insights))
+	var patch_idea: Array = r.ideas.filter(func(i): return i.bp == "berry_patch")
+	check("scarcity raises the priority of growing food", not patch_idea.is_empty() and float(patch_idea[0].priority) > 20.0)
+
+
 func _free_tile(w: World, around: Vector2i, min_d: float) -> Vector2i:
 	for r in range(int(min_d), 20):
 		for y in range(around.y - r, around.y + r + 1):
@@ -479,6 +615,10 @@ func test_survival() -> void:
 		var fails := int(outcomes.get("build:false", 0))
 		check("construction does not get stuck failing", fails <= maxi(3, made), "%d failed builds" % fails)
 	print("  made: tools %s, built %s, ideas %s, project %s" % [agent.tools.keys(), agent.built_counts, agent.ideas.map(func(i): return i.bp), agent.project.get("bp", "-")])
+	print("  life: %s, stage %s, ambition %.0f, wild sources spent %s" % [w.clock_text(), Progression.stage_name(agent.stage), agent.needs.values.ambition, agent.exhausted_counts()])
+	if survival_minutes >= 30.0:
+		check("lived through several days and nights", w.day_number() >= 3 and memories.has("nightfall"), w.clock_text())
+		check("moved beyond mere survival", agent.stage >= 1, Progression.stage_name(agent.stage))
 	var core := ["idle", "walk"]
 	var have_core := core.all(func(a): return anims.has(a))
 	var acting := anims.keys().filter(func(a): return a.begins_with("gather") or a.begins_with("eat") or a.begins_with("drink") or a.begins_with("interact")).size()

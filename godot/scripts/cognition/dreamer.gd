@@ -22,6 +22,7 @@ const MIN_NEW_OUTCOMES := 4
 const STALL_LIMIT := 900.0       ## a project with no progress this long is abandoned
 const SALIENT_CAP := 12
 const TRIP_CAP := 12
+const AMBITION_DREAMS := 55.0    ## above this, dreams also aim at the next stage of life
 
 var last_dream := -1e9
 var outcomes_since := 0
@@ -164,8 +165,24 @@ func dream(ctx: Dictionary) -> Dictionary:
 		ideas.append({"bp": "basket", "priority": 12.0, "why": "my hands are full before the work is done"})
 	if stats.stone_gathers >= 3 and not tools.has("pickaxe"):
 		ideas.append({"bp": "pickaxe", "priority": 10.0, "why": "breaking stone by hand is slow"})
-	if (food_far or stats.food_fails >= 2) and int(built.get("berry_patch", 0)) < 2:
-		ideas.append({"bp": "berry_patch", "priority": 16.0, "why": "food is far away or keeps running out"})
+	# Finite nature: spent wild sources call for growing my own.
+	var spent: Dictionary = ctx.get("exhausted", {})
+	var dead_bushes := int(spent.get("berry_bush", 0))
+	var dead_trees := int(spent.get("tree", 0))
+	if dead_bushes >= 2 and not told.has("bushes_dying"):
+		told["bushes_dying"] = true
+		out.insights.append("Realised the wild berry bushes are dying out (%d spent for good); I must grow my own food" % dead_bushes)
+	if dead_trees >= 2 and not told.has("trees_dying"):
+		told["trees_dying"] = true
+		out.insights.append("Realised the trees I cut do not grow back (%d stumps); I should plant new ones" % dead_trees)
+	if (food_far or stats.food_fails >= 2 or dead_bushes >= 1) and int(built.get("berry_patch", 0)) < 4:
+		ideas.append({"bp": "berry_patch", "priority": 16.0 + 6.0 * mini(2, dead_bushes), "why": "wild food is running out" if dead_bushes > 0 else "food is far away or keeps running out"})
+	if (dead_trees >= 1 or stats.wood_gathers >= 4) and int(built.get("sapling", 0)) < 4:
+		if int(ctx.get("seeds", 0)) > 0:
+			ideas.append({"bp": "sapling", "priority": 14.0 + 4.0 * mini(2, dead_trees), "why": "the trees will not last forever"})
+		elif not told.has("keep_seeds"):
+			told["keep_seeds"] = true
+			out.insights.append("Thought I should keep the seeds from the trees I cut, to plant new ones")
 	if stats.deposits >= 2 and int(built.get("storage", 0)) == 0:
 		ideas.append({"bp": "storage", "priority": 8.0, "why": "I need somewhere to keep materials"})
 	if water_far and int(built.get("campfire", 0)) > 0 and int(built.get("house", 0)) == 0 and not pond_use.is_empty():
@@ -184,9 +201,18 @@ func dream(ctx: Dictionary) -> Dictionary:
 		if int(d.count) >= 2 and not told.has("bridge:" + key):
 			ideas.append({"bp": "bridge", "priority": 14.0, "why": "I keep walking all the way around the pond", "data": {"pond": d.pond, "tiles": d.tiles}, "key": "bridge:" + key})
 			break
+	# Ambition: wanting more than survival. Aim at what the next stage lacks.
+	if float(ctx.get("ambition", 0.0)) >= AMBITION_DREAMS:
+		var nxt: Dictionary = ctx.get("next", {})
+		for bp in nxt:
+			if bp == "sapling" and int(ctx.get("seeds", 0)) == 0:
+				continue
+			ideas.append({"bp": bp, "priority": 12.0, "why": "I want to reach %s, not only survive" % str(ctx.get("next_stage", "the next stage")).to_lower()})
+	var chosen := {}
 	for idea in ideas:
-		if busy.call(idea.bp):
+		if busy.call(idea.bp) or chosen.has(idea.bp):
 			continue
+		chosen[idea.bp] = true
 		if idea.has("key"):
 			told[idea.key] = true
 		out.ideas.append(idea)

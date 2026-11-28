@@ -27,7 +27,8 @@ const BASKET_BONUS := 3      ## extra carry capacity per item with a basket
 const MAX_PATH_TILES := 16
 const SETTLE_REGIONS := 3          ## projects start once this many regions are known...
 const SETTLE_EXPLORED := 0.25      ## ...or this much land has been seen
-const CARRY_CAP := {"berries": 3, "wood": 4, "stone": 3}
+const CARRY_CAP := {"berries": 3, "wood": 4, "stone": 3, "seeds": 5}
+const NIGHT_SIGHT := 0.6     ## perception radius factor in the dark, away from a fire
 const ITEM_FOR := {"food": "berries", "wood": "wood", "stone": "stone"}
 const MAX_REPATHS := 3
 const MAX_PER_KIND := 5
@@ -54,7 +55,8 @@ var world: World
 var needs := Needs.new()
 var journal := MemoryJournal.new()
 var mind: CognitionClient
-var inventory := {"berries": 0, "wood": 0, "stone": 0}
+var inventory := {"berries": 0, "wood": 0, "stone": 0, "seeds": 0}
+var stage := 0              ## Progression stage reached (0 = Surviving)
 var tools := {}             ## crafted tools: name -> true
 var project := {}           ## active project (see _start_project)
 var ideas: Array = []       ## [{bp, priority, why, data}] from dreams
@@ -144,6 +146,7 @@ func _ready() -> void:
 	mind.base_url = str(_mind_cfg.get("python", CognitionClient.DEFAULT_URL))
 	add_child(mind)
 	mind.decided.connect(_on_decided)
+	world.night_changed.connect(_on_night_changed)
 	var n := world.layout.size.x * world.layout.size.y
 	if seen.size() != n:
 		seen.resize(n)
@@ -220,7 +223,7 @@ func storable() -> Dictionary:
 # --- main loop -----------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
-	needs.tick(delta, state == "moving", state == "resting")
+	needs.tick(delta, state == "moving", state == "resting", world.is_night())
 	_sense_timer -= delta
 	if _sense_timer <= 0.0:
 		_sense_timer = 0.25
@@ -266,7 +269,7 @@ func _check_critical_interrupt() -> void:
 ## known only through this path, including ones placed by the observer.
 func sense() -> Array:
 	var visible: Array = []
-	var radius := PERCEPTION_TILES * TILE
+	var radius := perception_tiles() * TILE
 	for obj: Interactable in world.interactables():
 		if obj.center().distance_to(global_position) > radius + maxf(obj.footprint.x, obj.footprint.y) * TILE * 0.5:
 			continue
@@ -299,11 +302,12 @@ func _update_tile_memory() -> void:
 	if not L.in_bounds(t):
 		return
 	visited[L.idx(t)] = 1
-	var r := int(ceil(PERCEPTION_TILES))
+	var sight := perception_tiles()
+	var r := int(ceil(sight))
 	for dy in range(-r, r + 1):
 		for dx in range(-r, r + 1):
 			var p := t + Vector2i(dx, dy)
-			if L.in_bounds(p) and Vector2(dx, dy).length() <= PERCEPTION_TILES:
+			if L.in_bounds(p) and Vector2(dx, dy).length() <= sight:
 				seen[L.idx(p)] = 1
 	var rid := L.region_at(t)
 	if not visited_regions.has(rid):
@@ -336,6 +340,8 @@ func _decide() -> void:
 		"needs": needs.snapshot(), "visible": visible, "position": {"x": t.x, "y": t.y},
 		"inventory": inventory.duplicate(), "goal": goal, "tools": tools.keys(),
 		"project": str(project.get("bp", "")), "rates": Deliberation.DEFAULT_RATES,
+		"clock": {"day": world.day_number(), "time": snappedf(world.time_of_day(), 0.001), "night": world.is_night()},
+		"stage": Progression.stage_name(stage),
 	}
 	mind.request_decision(agent_id, payload, offered, needs.snapshot())
 
@@ -402,7 +408,7 @@ func build_candidates() -> Array:
 			if a == "gather":
 				var item := _gather_item(belief)
 				c["resource"] = {"berries": "food"}.get(item, item)
-				if wanted.has(item):
+				if wanted.has(item) or (item == "wood" and wanted.has("seeds")):
 					c["plan"] = true
 					c["project"] = Blueprints.display(str(project.bp))
 			elif a == "build":
@@ -474,6 +480,8 @@ func _annotate(c: Dictionary) -> void:
 	c["duration"] = snappedf(float(c.distance) / Deliberation.SPEED_TILES + _action_duration(c), 0.1)
 	c["effects"] = _expected_effects(c)
 	c["label"] = _label_for(c)
+	if world.is_night() and str(c.action) in ["rest", "explore", "inspect"]:
+		c["night"] = true
 
 
 func _action_duration(c: Dictionary) -> float:
@@ -492,6 +500,7 @@ func _action_duration(c: Dictionary) -> float:
 		"build": return Blueprints.BUILD_TIME
 		"craft": return Blueprints.CRAFT_TIME
 		"plan": return Blueprints.PLAN_TIME
+		"tend": return 2.5
 		"search": return ACTION_TIME.explore
 	return float(ACTION_TIME.get(a, 2.0))
 
@@ -506,7 +515,11 @@ func _expected_effects(c: Dictionary) -> Dictionary:
 		"explore", "search": return {"curiosity": -18.0}
 		"inspect": return {"curiosity": -12.0}
 		"gather": return {"curiosity": -4.0}
-		"build", "craft", "plan", "store": return {"curiosity": -6.0}
+		"store": return {"curiosity": -6.0}
+		"plan": return {"curiosity": -6.0, "ambition": -6.0}
+		"build": return {"curiosity": -6.0, "ambition": -8.0}
+		"craft": return {"curiosity": -6.0, "ambition": -20.0}
+		"tend": return {"ambition": -8.0}
 	return {}
 
 
@@ -538,6 +551,7 @@ func _label_for(c: Dictionary) -> String:
 				return "build the " + Blueprints.display(str(obj.get("blueprint")))
 			return "lay a path" if t == "project:path" else "build a bridge across the pond"
 		"craft": return "craft " + Blueprints.article(t.trim_prefix("project:"))
+		"tend": return "tend " + noun
 		"store": return "store spare materials in " + noun
 	return "%s %s" % [c.action, t]
 
@@ -592,10 +606,54 @@ func _wanted_actions(belief: Dictionary) -> Array:
 					var rem: Dictionary = belief.get("remaining", {})
 					if rem.is_empty() or rem.keys().any(func(k): return int(inventory.get(k, 0)) > 0):
 						out.append(a)
+			"tend":
+				if belief.get("needs_tending", false):
+					out.append(a)
 			"inspect":
 				if not belief.get("inspected", false):
 					out.append(a)
 	return out
+
+
+## How far the agent can see right now: less in the dark, unless a campfire
+## is close by.
+func perception_tiles() -> float:
+	if world == null or not world.is_night():
+		return PERCEPTION_TILES
+	for obj in world.interactables():
+		if obj is Campfire and obj.center().distance_to(global_position) <= Campfire.LIGHT_RADIUS_TILES * TILE:
+			return PERCEPTION_TILES
+	return PERCEPTION_TILES * NIGHT_SIGHT
+
+
+func _on_night_changed(night: bool) -> void:
+	if night:
+		remember("Night fell over the woodland; I can see less far", "nightfall", "world")
+	else:
+		remember("Morning came: day %d" % world.day_number(), "dawn", "world")
+
+
+## Known wild sources that are spent for good, per kind.
+func exhausted_counts() -> Dictionary:
+	var out := {}
+	for id in known:
+		var b: Dictionary = known[id]
+		if b.get("exhausted", false):
+			var k := str(b.get("kind", ""))
+			out[k] = int(out.get(k, 0)) + 1
+	return out
+
+
+## Reaching a new stage of life is an achievement in itself.
+func _check_stage() -> void:
+	var s := Progression.stage_index(built_counts, tools)
+	if s <= stage:
+		return
+	stage = s
+	needs.satisfy("achieve")
+	var st: Dictionary = Progression.STAGES[s]
+	var prev: String = Progression.stage_name(s - 1)
+	remember_kind("insight", "My life has moved on from %s to %s: I can now %s" % [prev.to_lower(), str(st.name).to_lower(), st.goal], "stage", st.id)
 
 
 ## Shortest route to any interaction cell of `obj`: {cells, length} or {}.
@@ -923,6 +981,9 @@ func _complete() -> void:
 					_progress_at = world.elapsed
 			"build", "store":
 				needs.satisfy("build")
+			"tend":
+				needs.satisfy("tend")
+				_progress_at = world.elapsed
 		if a == "inspect" and known.has(target):
 			known[target]["inspected"] = true
 		if a == "rest" or a == "store":
@@ -1026,6 +1087,8 @@ func _work_direct_project() -> Dictionary:
 	built_counts[bp_id] = int(built_counts.get(bp_id, 0)) + 1
 	project = {}
 	dreamer.note_salient(note)
+	needs.satisfy("achieve")
+	call_deferred("_check_stage")
 	return {"ok": true, "note": note}
 
 
@@ -1037,7 +1100,9 @@ func _complete_structure(site: ConstructionSite) -> void:
 		_learn(obj)
 	built_counts[bp_id] = int(built_counts.get(bp_id, 0)) + 1
 	project = {}
-	var note := "Finished building %s" % Blueprints.article(bp_id)
+	needs.satisfy("achieve")
+	call_deferred("_check_stage")
+	var note := ("Planted %s" if bp_id in ["sapling", "berry_patch"] else "Finished building %s") % Blueprints.article(bp_id)
 	dreamer.note_salient(note)
 	remember_kind("insight", "%s — the first thing I have made with my own hands" % note if built_counts.size() == 1 and built_counts[bp_id] == 1 else note, "built", obj.object_id if obj != null else "")
 
@@ -1140,7 +1205,9 @@ func _maybe_dream(deep: bool) -> void:
 	if not dreamer.should_dream(world.elapsed, deep):
 		return
 	var r := dreamer.dream({"elapsed": world.elapsed, "tools": tools, "built": built_counts,
-		"ideas": ideas.map(func(i): return str(i.bp)), "project": project, "project_progress_at": _progress_at})
+		"ideas": ideas.map(func(i): return str(i.bp)), "project": project, "project_progress_at": _progress_at,
+		"ambition": float(needs.values.ambition), "next": Progression.next_missing(built_counts, tools),
+		"next_stage": Progression.stage_name(stage + 1), "exhausted": exhausted_counts(), "seeds": int(inventory.seeds)})
 	if not str(r.text).begins_with("Slept"):
 		remember_kind("dream", r.text, "dream", "self")
 	for i in r.insights:
@@ -1170,7 +1237,7 @@ func _finish(success: bool, note: String, kind: String = "outcome") -> void:
 	var was_inside := inside_shelter
 	if a == "rest" and success and kind == "outcome":
 		# Dreaming happens at the end of a rest; deeper sleep under a roof.
-		call_deferred("_maybe_dream", was_inside)
+		call_deferred("_maybe_dream", was_inside or world.is_night())
 	if inside_shelter:
 		inside_shelter = false
 		_body.visible = true
@@ -1216,7 +1283,7 @@ func _update_animation() -> void:
 							"wood": want = "gather_wood"
 							"stone": want = "gather_stone"
 							_: want = "gather_food"
-				"inspect", "build", "craft", "store": want = "interact"
+				"inspect", "build", "craft", "store", "tend": want = "interact"
 				"plan": want = "idle"
 				"explore", "search":
 					want = "idle"
@@ -1255,7 +1322,7 @@ func to_save() -> Dictionary:
 		"seen": Marshalls.raw_to_base64(seen), "visited": Marshalls.raw_to_base64(visited),
 		"journal": journal.to_save(), "goal": goal,
 		"tools": tools.keys(), "project": project, "ideas": ideas, "built_counts": built_counts,
-		"dreamer": dreamer.to_save(), "progress_at": _progress_at,
+		"dreamer": dreamer.to_save(), "progress_at": _progress_at, "stage": stage,
 	}
 
 
@@ -1294,6 +1361,7 @@ func apply_save(d: Dictionary) -> void:
 	built_counts = bc if bc is Dictionary else {}
 	dreamer.apply_save(d.get("dreamer", {}))
 	_progress_at = float(d.get("progress_at", 0.0))
+	stage = clampi(int(d.get("stage", 0)), 0, Progression.STAGES.size() - 1)
 	var p: Variant = d.get("pos", null)
 	if p is Array and p.size() == 2:
 		var pos := Vector2(float(p[0]), float(p[1]))

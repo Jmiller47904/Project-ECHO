@@ -13,7 +13,7 @@ const C_MUTED := Color("7f9c97")
 const C_ACCENT := Color("7fe0c4")
 const C_WARN := Color("f2c66d")
 const C_BAD := Color("ef7a66")
-const NEED_COLORS := {"hunger": Color("f29e6d"), "thirst": Color("63c7e6"), "energy": Color("b9e07f"), "curiosity": Color("c9a2f2")}
+const NEED_COLORS := {"hunger": Color("f29e6d"), "thirst": Color("63c7e6"), "energy": Color("b9e07f"), "curiosity": Color("c9a2f2"), "ambition": Color("f2d36d")}
 const SPEEDS := [0.5, 1.0, 2.0, 4.0, 8.0]
 const OVERLAY_LABELS := {"perception": "Perception", "path": "Path", "destination": "Destination", "discovered": "Discovered", "explored": "Explored", "collision": "Collision"}
 const TOOL_LABELS := {"inspect": "Inspect  Q", "berry_bush": "Berry bush  B", "tree": "Tree  T", "rock": "Rock  R", "water": "Pond  P"}
@@ -201,6 +201,7 @@ func _build() -> void:
 	_kv(s, "Regions", "regions")
 
 	s = _section(col, "Making")
+	_kv(s, "Stage", "stage")
 	_kv(s, "Project", "project")
 	_kv(s, "Ideas", "ideas")
 	_kv(s, "Tools", "tools")
@@ -382,8 +383,8 @@ func _process(delta: float) -> void:
 		return
 	_put("name", a.display_name)
 	_put("id", a.agent_id)
-	_put("time", "%s  ·  %sx%s" % [World.format_time(world.elapsed), world.speed, "  ·  PAUSED" if world.is_paused() else ""])
-	_put("inventory", "berries %d · wood %d · stone %d" % [a.inventory.berries, a.inventory.wood, a.inventory.stone])
+	_put("time", "%s  ·  %s  ·  %sx%s" % [world.clock_text(), World.format_time(world.elapsed), world.speed, "  ·  PAUSED" if world.is_paused() else ""])
+	_put("inventory", "berries %d · wood %d · stone %d · seeds %d" % [a.inventory.berries, a.inventory.wood, a.inventory.stone, a.inventory.seeds])
 	for k in Needs.KEYS:
 		var v := float(a.needs.values[k])
 		_bars[k].value = v
@@ -403,6 +404,12 @@ func _process(delta: float) -> void:
 		var c := "#ef7a66" if line.begins_with("Ruled out") else ("#f2c66d" if line.begins_with("Doubted") or line.begins_with("Accepted") else ("#7fe0c4" if line.begins_with("Decided") else "#b8cfca"))
 		tt += "[color=%s]• %s[/color]\n" % [c, line]
 	_thoughts.text = tt.strip_edges() if tt != "" else "—"
+	var stage_missing := Progression.next_missing(a.built_counts, a.tools)
+	var spent := a.exhausted_counts()
+	var spent_txt := ", ".join(spent.keys().map(func(k): return "%d %s" % [spent[k], k.replace("berry_bush", "bush").replace("tree", "tree")])) if not spent.is_empty() else ""
+	_put("stage", "%s%s%s" % [Progression.stage_name(a.stage),
+		("  →  next needs " + Blueprints.cost_text(stage_missing).replace("1 axe", "a tool")) if not stage_missing.is_empty() else "",
+		("  ·  wild sources spent: " + spent_txt) if spent_txt != "" else ""])
 	_put("project", _project_text(a))
 	_put("ideas", ", ".join(a.ideas.map(func(i): return "%s (%s)" % [Blueprints.display(str(i.bp)), str(i.get("why", ""))])) if not a.ideas.is_empty() else "none yet")
 	_put("tools", ", ".join(a.tools.keys()) if not a.tools.is_empty() else "bare hands")

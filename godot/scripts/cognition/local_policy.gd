@@ -9,6 +9,8 @@ extends RefCounted
 
 const NEED_GATE := 18.0
 const PLAN_BONUS := 22.0
+const NIGHT_REST_BONUS := 25.0    ## sleepiness after dark
+const NIGHT_ROAM_FACTOR := 0.5    ## exploring/inspecting in the dark is less attractive
 
 
 ## Survival drives escalate steeply once they pass 55, so a distant but
@@ -18,6 +20,7 @@ static func drive(v: float) -> float:
 
 
 static func urgency(action: String, needs: Dictionary) -> float:
+	var amb := float(needs.get("ambition", 0.0))
 	match action:
 		"eat": return drive(float(needs.hunger))
 		"drink": return drive(float(needs.thirst))
@@ -25,9 +28,11 @@ static func urgency(action: String, needs: Dictionary) -> float:
 		"explore": return float(needs.curiosity) * 0.48 + 12.0
 		"inspect": return float(needs.curiosity) * 0.6 + 8.0
 		"gather": return float(needs.curiosity) * 0.15 + 4.0
-		"plan": return float(needs.curiosity) * 0.25 + 10.0
-		"build": return float(needs.curiosity) * 0.1 + 28.0
-		"craft": return float(needs.curiosity) * 0.1 + 26.0
+		"plan": return float(needs.curiosity) * 0.25 + 10.0 + amb * 0.3
+		"build": return float(needs.curiosity) * 0.1 + 28.0 + amb * 0.25
+		"craft": return float(needs.curiosity) * 0.1 + 26.0 + amb * 0.25
+		"tend": return float(needs.curiosity) * 0.1 + 14.0 + amb * 0.3
+		"store": return float(needs.curiosity) * 0.1 + 20.0
 	return -1000.0
 
 
@@ -43,7 +48,12 @@ static func candidate_urgency(c: Dictionary, needs: Dictionary) -> float:
 	if c.action == "plan":
 		u += clampf(float(c.get("priority", 0.0)), 0.0, 30.0)
 	if c.action == "gather" and c.get("plan", false) == true:
-		u += PLAN_BONUS
+		u += PLAN_BONUS + 0.15 * float(needs.get("ambition", 0.0))
+	if c.get("night", false) == true:
+		if c.action == "rest":
+			u += NIGHT_REST_BONUS
+		elif c.action in ["explore", "inspect"]:
+			u *= NIGHT_ROAM_FACTOR
 	return u
 
 
@@ -57,7 +67,7 @@ static func admissible(c: Dictionary, needs: Dictionary) -> bool:
 		"eat": return float(needs.hunger) >= NEED_GATE
 		"drink": return float(needs.thirst) >= NEED_GATE
 		"plan": return float(needs.hunger) < 60.0 and float(needs.thirst) < 60.0 and float(needs.energy) >= 30.0
-		"build", "craft": return float(needs.hunger) < 75.0 and float(needs.thirst) < 75.0
+		"build", "craft", "tend": return float(needs.hunger) < 75.0 and float(needs.thirst) < 75.0
 	return true
 
 
@@ -87,4 +97,6 @@ static func goal_for(c: Dictionary) -> String:
 		"plan": return "Plan: %s" % str(c.get("project", "a project"))
 		"build": return "Build the %s" % str(c.get("project", "project"))
 		"craft": return "Craft a %s" % str(c.get("project", "tool"))
+		"tend": return "Tend what I planted"
+		"store": return "Store spare materials"
 	return "Orient"

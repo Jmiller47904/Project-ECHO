@@ -35,6 +35,19 @@ static func built_script(type: String) -> GDScript:
 const AGENT_SCENE := preload("res://scenes/characters/echo_agent.tscn")
 const PATH_WEIGHT := 0.8   ## A* cost multiplier on path tiles (paths are faster to walk)
 
+## Day/night. A day is DAY_LENGTH sim seconds; the simulation starts in the
+## morning. Night is time_of_day < NIGHT_END or >= NIGHT_START (about 38%).
+const DAY_LENGTH := 600.0
+const START_TIME := 0.3
+const NIGHT_END := 0.2
+const NIGHT_START := 0.82
+const NIGHT_TINT := Color(0.3, 0.35, 0.58)
+
+## Current daylight 0..1, readable by any node (e.g. campfire glow).
+static var light := 1.0
+
+signal night_changed(is_night: bool)
+
 ## Set before reloading the scene to restore a snapshot (survives reload).
 static var pending_restore := ""
 
@@ -54,6 +67,8 @@ var last_save_ok := true
 var load_note := ""
 
 var _objects: Dictionary = {}   # id -> Interactable
+var _tint: CanvasModulate
+var _was_night := false
 var _list: Array[Interactable] = []
 var _dirty := false
 var _save_clock := 0.0
@@ -64,6 +79,9 @@ var _save_clock := 0.0
 
 func _ready() -> void:
 	_parse_args()
+	_tint = CanvasModulate.new()
+	_tint.name = "Daylight"
+	add_child(_tint)
 	layout = WorldLayout.generate(int(config.seed))
 	terrain.build(layout)
 	nav.setup(layout.size * TILE)
@@ -125,6 +143,57 @@ func _physics_process(delta: float) -> void:
 	elapsed += delta
 	for obj in _list:
 		obj.simulate(delta)
+	var night := is_night()
+	if night != _was_night:
+		_was_night = night
+		log_line("Night falls (day %d)" % day_number() if night else "Morning of day %d" % day_number())
+		night_changed.emit(night)
+	light = light_level()
+	if _tint != null:
+		_tint.color = NIGHT_TINT.lerp(Color.WHITE, light)
+
+
+# --- clock ---------------------------------------------------------------
+
+func time_of_day() -> float:
+	return fposmod(elapsed / DAY_LENGTH + START_TIME, 1.0)
+
+
+func day_number() -> int:
+	return int(floor(elapsed / DAY_LENGTH + START_TIME)) + 1
+
+
+func is_night() -> bool:
+	var t := time_of_day()
+	return t < NIGHT_END or t >= NIGHT_START
+
+
+## 1 in full day, 0 in deep night, with linear dawn and dusk.
+func light_level() -> float:
+	var t := time_of_day()
+	if t < NIGHT_END - 0.03 or t >= NIGHT_START + 0.04:
+		return 0.0
+	if t < NIGHT_END + 0.08:
+		return clampf((t - (NIGHT_END - 0.03)) / 0.11, 0.0, 1.0)
+	if t >= NIGHT_START - 0.07:
+		return clampf(((NIGHT_START + 0.04) - t) / 0.11, 0.0, 1.0)
+	return 1.0
+
+
+func phase_name() -> String:
+	var t := time_of_day()
+	if is_night():
+		return "night"
+	if t < NIGHT_END + 0.08:
+		return "dawn"
+	if t >= NIGHT_START - 0.07:
+		return "dusk"
+	return "day"
+
+
+func clock_text() -> String:
+	var minutes := int(time_of_day() * 24.0 * 60.0)
+	return "Day %d · %02d:%02d %s" % [day_number(), minutes / 60, minutes % 60, phase_name()]
 
 
 func _process(delta: float) -> void:
@@ -283,7 +352,8 @@ func finish_construction(site: ConstructionSite) -> Interactable:
 	remove_object(site)
 	built_serial += 1
 	var id := "built/%s-%03d" % [blueprint, built_serial]
-	var obj := _spawn(result, id, origin, layout.region_at(origin), false, Vector2i.ZERO, {"built": true, "blueprint": blueprint})
+	var extra := {"built": true, "blueprint": blueprint, "cultivated": bp.get("cultivated", false), "planted": bp.get("planted", false)}
+	var obj := _spawn(result, id, origin, layout.region_at(origin), false, Vector2i.ZERO, extra)
 	if obj is BerryBush:
 		# A planted patch starts bare and grows berries.
 		obj.quantity = 0.0
