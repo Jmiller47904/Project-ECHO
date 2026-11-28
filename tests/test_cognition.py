@@ -32,6 +32,36 @@ class CognitionTests(unittest.TestCase):
             with urlopen(req) as r: self.assertEqual(json.load(r)['action'],'drink')
             with urlopen(base+'/memory?agent=echo-01') as r: self.assertEqual(len(json.load(r)['places']),1)
         finally: s.shutdown(); s.server_close(); t.join()
+    def test_memories_do_not_bias_preference(self):
+        # Many successful "discover" memories for target a must not outweigh one failed eat.
+        o=self.obs(needs=dict(hunger=80,thirst=10,energy=95,curiosity=10),candidates=[dict(action='eat',target='a',distance=1),dict(action='eat',target='b',distance=2)],
+                   events=[dict(id=f'm{i}',kind='memory',action='discover',target='a',success=True,note='Discovered a berry bush') for i in range(5)]+[dict(id='x',kind='outcome',action='eat',target='a',success=False)])
+        self.assertEqual(self.brain.observe(o)['target'],'b')
+    def test_affordance_prefers_shelter(self):
+        o=self.obs(needs=dict(hunger=0,thirst=0,energy=30,curiosity=0),candidates=[dict(action='rest',target='self',distance=0,affordance=1.0),dict(action='rest',target='shelter',distance=6,affordance=1.6)])
+        r=self.brain.observe(o); self.assertEqual(r['target'],'shelter'); self.assertEqual(r['goal'],'Recover energy')
+    def test_bad_affordance_is_neutralised(self):
+        o=self.obs(needs=dict(hunger=0,thirst=0,energy=30,curiosity=0),candidates=[dict(action='rest',target='self',distance=0),dict(action='rest',target='evil',distance=0,affordance=float('inf'))])
+        self.assertIn(self.brain.observe(o)['target'],('self','evil'))
+        o2=self.obs(request_id='r9',candidates=[dict(action='rest',target='self',distance=0,affordance='nope')])
+        self.assertEqual(self.brain.observe(o2)['target'],'self')
+    def test_inspect_and_gather_actions(self):
+        o=self.obs(needs=dict(hunger=0,thirst=0,energy=100,curiosity=90),candidates=[dict(action='inspect',target='new-rock',distance=3),dict(action='gather',target='tree',distance=1),dict(action='rest',target='self',distance=0)])
+        self.assertEqual(self.brain.observe(o)['action'],'inspect')
+    def test_memory_counts_and_notes(self):
+        self.brain.observe(self.obs(events=[dict(id='m1',kind='memory',action='discover',target='pond',success=True,note='Located a water source'),dict(id='o1',action='drink',target='pond',success=True)]))
+        m=self.brain.memory('echo-01'); self.assertEqual(m['counts']['episodes'],2); self.assertEqual(m['counts']['decisions'],1)
+        kinds={e['id']:(e['kind'],e['note']) for e in m['episodes']}
+        self.assertEqual(kinds['m1'],('memory','Located a water source')); self.assertEqual(kinds['o1'][0],'outcome')
+    def test_critical_thirst_beats_nearby_curiosity(self):
+        o=self.obs(needs=dict(hunger=10,thirst=80,energy=90,curiosity=90),candidates=[dict(action='drink',target='far-pond',distance=30),dict(action='inspect',target='rock',distance=1),dict(action='explore',target='3,4',distance=4)])
+        self.assertEqual(self.brain.observe(o)['action'],'drink')
+    def test_search_driven_by_unmet_need(self):
+        # Thirsty, no water offered, little curiosity: searching beats resting in the shelter.
+        o=self.obs(needs=dict(hunger=10,thirst=85,energy=55,curiosity=5),candidates=[dict(action='rest',target='shelter',distance=10,affordance=1.6),dict(action='explore',target='4,4',distance=8),dict(action='search',target='4,4',distance=8,need='thirst')])
+        r=self.brain.observe(o); self.assertEqual(r['action'],'search'); self.assertEqual(r['goal'],'Search for water')
+        o2=self.obs(request_id='r2',needs=dict(hunger=10,thirst=20,energy=55,curiosity=5),candidates=[dict(action='rest',target='self',distance=0),dict(action='search',target='4,4',distance=2,need='thirst')])
+        self.assertEqual(self.brain.observe(o2)['action'],'rest')
     def test_invalid_needs(self):
         with self.assertRaises(ValueError): self.brain.observe(self.obs(needs=dict(hunger=101,thirst=0,energy=0,curiosity=0)))
 

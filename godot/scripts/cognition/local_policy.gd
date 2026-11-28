@@ -8,19 +8,36 @@ extends RefCounted
 const NEED_GATE := 18.0
 
 
+## Survival drives escalate steeply once they pass 55, so a distant but
+## necessary source eventually outweighs nearby curiosity.
+static func drive(v: float) -> float:
+	return v + maxf(0.0, v - 55.0) * 1.5
+
+
 static func urgency(action: String, needs: Dictionary) -> float:
 	match action:
-		"eat": return float(needs.hunger)
-		"drink": return float(needs.thirst)
+		"eat": return drive(float(needs.hunger))
+		"drink": return drive(float(needs.thirst))
 		"rest": return 100.0 - float(needs.energy)
 		"explore": return float(needs.curiosity) * 0.48 + 12.0
 		"inspect": return float(needs.curiosity) * 0.6 + 8.0
-		"gather": return float(needs.curiosity) * 0.2 + 10.0
+		"gather": return float(needs.curiosity) * 0.15 + 4.0
 	return -1000.0
+
+
+## Urgency of a specific candidate. "search" is exploring in order to find
+## something for an unmet need, so it borrows (most of) that need's drive.
+static func candidate_urgency(c: Dictionary, needs: Dictionary) -> float:
+	if c.action == "search":
+		var n := str(c.get("need", ""))
+		return drive(float(needs.get(n, 0.0))) * 0.8 if needs.has(n) else -1000.0
+	return urgency(c.action, needs)
 
 
 static func admissible(c: Dictionary, needs: Dictionary) -> bool:
 	var a: String = c.action
+	if a == "search":
+		return candidate_urgency(c, needs) >= 30.0
 	if a == "eat":
 		return float(needs.hunger) >= NEED_GATE
 	if a == "drink":
@@ -29,7 +46,7 @@ static func admissible(c: Dictionary, needs: Dictionary) -> bool:
 
 
 static func score(c: Dictionary, needs: Dictionary, history: Dictionary) -> float:
-	return urgency(c.action, needs) * float(c.get("affordance", 1.0)) - 1.5 * maxf(0.0, float(c.distance)) + 9.0 * float(history.get(c.target, 0.0))
+	return candidate_urgency(c, needs) * float(c.get("affordance", 1.0)) - 1.5 * maxf(0.0, float(c.distance)) + 9.0 * float(history.get(c.target, 0.0))
 
 
 static func choose(offered: Array, needs: Dictionary, history: Dictionary) -> Dictionary:
@@ -45,7 +62,7 @@ static func choose(offered: Array, needs: Dictionary, history: Dictionary) -> Di
 	if best.is_empty():
 		best = offered[0]
 		best_score = score(best, needs, history)
-	var reason := "Local policy: %s urgency %.0f, distance %s, experience %+.1f" % [best.action, urgency(best.action, needs), best.distance, 9.0 * float(history.get(best.target, 0.0))]
+	var reason := "Local policy: %s urgency %.0f, distance %s, experience %+.1f" % [best.action, candidate_urgency(best, needs), best.distance, 9.0 * float(history.get(best.target, 0.0))]
 	return {"candidate": best, "reason": reason}
 
 
@@ -55,6 +72,7 @@ static func goal_for(c: Dictionary) -> String:
 		"drink": return "Quench thirst"
 		"rest": return "Recover energy" + (" in shelter" if str(c.get("kind", "")) == "shelter" else "")
 		"explore": return "Explore unfamiliar territory"
+		"search": return "Search for " + ("water" if str(c.get("need", "")) == "thirst" else "food")
 		"gather": return "Stockpile %s" % str(c.get("resource", "materials"))
 		"inspect": return "Investigate something new"
 	return "Orient"

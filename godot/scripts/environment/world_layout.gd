@@ -15,7 +15,7 @@ const SIZE := Vector2i(56, 40)
 ## placement may place slightly fewer when space runs out.
 const REGIONS := [
 	{"id": "spawn_clearing", "name": "Spawn Clearing", "rect": [10, 15, 14, 10], "clearing": true,
-		"shelter": [14, 16], "trees": 2, "bushes": 2, "rocks": 1, "flowers": 26},
+		"shelter": [14, 16], "pond": [22, 17, 2, 2], "trees": 2, "bushes": 2, "rocks": 1, "flowers": 26},
 	{"id": "whispering_woods", "name": "Whispering Woods", "rect": [25, 3, 16, 13],
 		"trees": 38, "bushes": 3, "rocks": 2, "flowers": 8},
 	{"id": "mirror_pond", "name": "Mirror Pond", "rect": [29, 21, 13, 11], "pond": [33, 24, 5, 3],

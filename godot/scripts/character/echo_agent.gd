@@ -23,7 +23,8 @@ const SHELTER_REST_TIME := 8.0
 const CARRY_CAP := {"berries": 3, "wood": 4, "stone": 3}
 const ITEM_FOR := {"food": "berries", "wood": "wood", "stone": "stone"}
 const MAX_REPATHS := 3
-const MAX_OBJECTS_CONSIDERED := 24
+const MAX_PER_KIND := 5
+const CRITICAL_NEED := 88.0
 ## Animation fallbacks used when the sprite set lacks a dedicated clip.
 const ANIM_FALLBACK := {
 	"eat": ["eat", "gather_food", "interact", "idle"],
@@ -163,6 +164,8 @@ func _physics_process(delta: float) -> void:
 	if _sense_timer <= 0.0:
 		_sense_timer = 0.25
 		sense()
+	if state in ["moving", "acting", "resting"]:
+		_check_critical_interrupt()
 	match state:
 		"idle":
 			_decide_timer -= delta
@@ -179,6 +182,21 @@ func _physics_process(delta: float) -> void:
 				_complete()
 	_update_tile_memory()
 	_update_animation()
+
+
+## Abandons the current activity when hunger or thirst becomes critical and
+## the activity does not address it, so a long rest or detour cannot let the
+## agent dehydrate. The abandoned action is recorded as a failed outcome.
+func _check_critical_interrupt() -> void:
+	var a := str(action.get("action", ""))
+	for pair in [["thirst", "drink"], ["hunger", "eat"]]:
+		if float(needs.values[pair[0]]) < CRITICAL_NEED:
+			continue
+		if a == pair[1] or (a == "search" and action.get("need") == pair[0]):
+			continue
+		_finish(false, "Abandoned %s because %s became critical" % [a, pair[0]], "interrupted")
+		_decide_timer = 0.0
+		return
 
 
 # --- perception ----------------------------------------------------------
@@ -273,11 +291,14 @@ func build_candidates() -> Array:
 		return list
 	var ids := known.keys()
 	ids.sort_custom(func(a, b): return _known_dist(a) < _known_dist(b))
-	var considered := 0
+	# Cap per kind, so the nearest water, food and shelter are always offered
+	# even when the agent is surrounded by trees and rocks.
+	var per_kind := {}
 	for id in ids:
-		if considered >= MAX_OBJECTS_CONSIDERED:
-			break
 		var belief: Dictionary = known[id]
+		var kind := str(belief.get("kind", ""))
+		if int(per_kind.get(kind, 0)) >= MAX_PER_KIND:
+			continue
 		if float(belief.get("unreachable_until", -1.0)) > world.elapsed:
 			continue
 		var acts := _wanted_actions(belief)
@@ -286,7 +307,7 @@ func build_candidates() -> Array:
 		var obj := world.get_object(id)
 		if obj == null:
 			continue
-		considered += 1
+		per_kind[kind] = int(per_kind.get(kind, 0)) + 1
 		var route := route_to(obj, start)
 		if route.is_empty():
 			belief["unreachable_until"] = world.elapsed + 45.0
@@ -300,9 +321,28 @@ func build_candidates() -> Array:
 			if a == "rest" and belief.kind == "shelter":
 				aff = 1.6
 			list.append({"action": a, "target": id, "distance": dist, "x": belief.x, "y": belief.y, "affordance": aff, "kind": belief.kind, "resource": belief.get("resource", "")})
+	# A pressing need with no known way to satisfy it makes exploring a search.
+	var search := _unmet_need(list)
 	for e in _frontier(start):
 		list.append(e)
+		if search != "":
+			# Same destination, offered as a search driven by the unmet need.
+			var s: Dictionary = e.duplicate()
+			s["action"] = "search"
+			s["need"] = search
+			list.append(s)
 	return list
+
+
+## "thirst" or "hunger" if that drive is pressing (>= 40) and no candidate
+## can satisfy it, else "".
+func _unmet_need(list: Array) -> String:
+	for pair in [["thirst", "drink"], ["hunger", "eat"]]:
+		if float(needs.values[pair[0]]) < 40.0:
+			continue
+		if not list.any(func(c): return c.action == pair[1]):
+			return pair[0]
+	return ""
 
 
 func _known_dist(id: String) -> float:
@@ -397,7 +437,7 @@ func start_action(c: Dictionary, why: String) -> void:
 		_begin_timed("acting", ACTION_TIME.eat)
 		return
 	var start := nav_cell()
-	if c.action == "explore":
+	if c.action == "explore" or c.action == "search":
 		var parts := target.split(",")
 		var t := Vector2i(int(parts[0]), int(parts[1]))
 		_dest_cell = world.nav.nearest_walkable(world.nav.to_cell(Vector2(t * TILE) + Vector2(TILE / 2.0, TILE / 2.0)), 1)
@@ -494,7 +534,7 @@ func _mark_unreachable(id: String) -> void:
 
 
 func _arrive() -> void:
-	if action.action == "explore":
+	if action.action == "explore" or action.action == "search":
 		_begin_timed("acting", ACTION_TIME.explore)
 		return
 	if _target == null or not is_instance_valid(_target):
@@ -541,9 +581,12 @@ func _complete() -> void:
 		else:
 			_finish(false, "Reached for berries but had none")
 		return
-	if a == "explore":
+	if a == "explore" or a == "search":
 		needs.satisfy("explore")
-		_finish(true, "Surveyed the area around %s" % target)
+		if a == "search":
+			_finish(true, "Searched for %s around %s" % ["water" if action.get("need") == "thirst" else "food", target])
+		else:
+			_finish(true, "Surveyed the area around %s" % target)
 		return
 	if _target == null or not is_instance_valid(_target):
 		_finish(false, "The target vanished")
@@ -565,10 +608,11 @@ func _complete() -> void:
 	_finish(ok, str(result.get("note", "")))
 
 
-func _finish(success: bool, note: String) -> void:
+## kind "interrupted" is logged but excluded from experience-based preference.
+func _finish(success: bool, note: String, kind: String = "outcome") -> void:
 	var a := str(action.get("action", "none"))
 	var target := str(action.get("target", ""))
-	journal.record("outcome", a, target, success, note if note != "" else ("Completed " if success else "Failed ") + a, context())
+	journal.record(kind, a, target, success, note if note != "" else ("Completed " if success else "Failed ") + a, context())
 	world.log_line(("✓ " if success else "✗ ") + note)
 	action_finished.emit(self, a, success, note)
 	if inside_shelter:
@@ -615,7 +659,7 @@ func _update_animation() -> void:
 						"stone": want = "gather_stone"
 						_: want = "gather_food"
 				"inspect": want = "interact"
-				"explore":
+				"explore", "search":
 					want = "idle"
 					# Look around while surveying.
 					if _act_timer < _act_total * 0.5:
