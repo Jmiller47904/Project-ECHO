@@ -1,4 +1,13 @@
-"""Local, deterministic cognition service for Project ECHO (stdlib only)."""
+"""Cognition service for Project ECHO.
+
+When a language model is configured (Claude or a local Ollama model, see
+llm.py) it makes ECHO's decisions and reflects on its experience. The
+deterministic deliberation below then acts as its advisor (scores and
+foreseen risks shown to the model) and as the fallback whenever the model is
+unavailable, slow, declines, or answers with anything that was not offered.
+Without a model the service behaves exactly as before. The formula path needs
+only the standard library; Claude needs `pip install anthropic`.
+"""
 import argparse
 import json
 import math
@@ -14,6 +23,9 @@ CREATE TABLE IF NOT EXISTS episodes (agent TEXT, id TEXT, at REAL, action TEXT, 
 CREATE TABLE IF NOT EXISTS places (agent TEXT, id TEXT, kind TEXT, x INTEGER, y INTEGER, available INTEGER, last_seen REAL, PRIMARY KEY(agent,id));
 CREATE TABLE IF NOT EXISTS decisions (agent TEXT, id TEXT, at REAL, payload TEXT, PRIMARY KEY(agent,id));
 CREATE TABLE IF NOT EXISTS executive (agent TEXT, id TEXT, at REAL, decision TEXT, goal TEXT, payload TEXT, PRIMARY KEY(agent,id));
+CREATE TABLE IF NOT EXISTS target_stats (agent TEXT, target TEXT, total REAL, n INTEGER, PRIMARY KEY(agent,target));
+CREATE TABLE IF NOT EXISTS reflections (agent TEXT, id TEXT, at REAL, kind TEXT, text TEXT, source TEXT, PRIMARY KEY(agent,id));
+CREATE INDEX IF NOT EXISTS episodes_agent ON episodes(agent);
 '''
 EXECUTIVE_KEEP = 2000   # executive snapshots kept per agent (oldest pruned)
 
@@ -124,7 +136,7 @@ def risk_scale(traits):
     rt = num(traits.get('risk_tolerance', 0.5), 0.5, 0, 1) if isinstance(traits, dict) else 0.5
     return 1.5 - rt
 
-def deliberate(needs, candidates, history, rates=None, traits=None):
+def deliberate(needs, candidates, history, rates=None, traits=None, report=None):
     """Critical deliberation over the offered candidates.
 
     1. Score every admissible candidate (drive x affordance - distance + experience).
@@ -170,6 +182,13 @@ def deliberate(needs, candidates, history, rates=None, traits=None):
         risk *= rs
         total = base(c) + FORESIGHT*gain - risk
         examined.append({'c': c, 'base': base(c), 'gain': gain, 'risk': risk, 'notes': risk_notes, 'rel': rel, 'proj': proj, 't': t, 'total': total})
+    if report is not None:
+        # Advice for a language model: every admissible option's score, plus
+        # foresight and risk for the shortlist. Keyed by candidate identity.
+        for c in valid:
+            report[id(c)] = {'base': base(c), 'total': base(c), 'notes': []}
+        for e in examined:
+            report[id(e['c'])] = {'base': e['base'], 'total': e['total'], 'risk': e['risk'], 'notes': e['notes']}
     best = examined[0]
     for e in examined[1:]:
         if e['total'] > best['total']: best = e
@@ -195,11 +214,24 @@ def deliberate(needs, candidates, history, rates=None, traits=None):
               f"experience adjustment {9*history.get(chosen['target'],0):+.1f}; foresight {FORESIGHT*best['gain']:+.1f}; risk -{best['risk']:.0f}; goal +{goal_bonus(chosen):.0f}")
     return chosen, [t[:200] for t in thoughts[:8]], reason
 
+OBSERVATION_FIELDS = ('needs', 'position', 'inventory', 'goal', 'tools', 'project', 'clock', 'stage', 'decision_id', 'forecast')
+
+
 class Brain:
-    def __init__(self, path):
+    """SQLite-backed cognition. `mind` is an llm.Mind or None (formula only)."""
+
+    def __init__(self, path, mind=None):
         self.path = path
-        with closing(self.connect()) as db:
+        self.mind = mind
+        self.llm_stats = {'decisions': 0, 'fallbacks': 0, 'reflections': 0, 'last_error': '', 'last_ms': 0}
+        with closing(self.connect()) as db, db:
             db.executescript(SCHEMA)
+            # Experience used to be re-aggregated from every episode on every
+            # request (slow once the history is large). It is now kept as a
+            # running sum, seeded once from the existing episodes.
+            if db.execute('SELECT COUNT(*) FROM target_stats').fetchone()[0] == 0:
+                db.execute("INSERT INTO target_stats SELECT agent, target, SUM(CASE WHEN success THEN 1.0 ELSE -1.0 END), COUNT(*) FROM episodes "
+                           "WHERE COALESCE(json_extract(payload,'$.kind'),'outcome')='outcome' GROUP BY agent, target")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -207,7 +239,7 @@ class Brain:
         db.execute('PRAGMA journal_mode=WAL')
         return db
 
-    def observe(self, o):
+    def _validate(self, o):
         agent, rid = o['agent'], o['request_id']
         needs, candidates = o['needs'], o['candidates']
         if not isinstance(agent, str) or not isinstance(rid, str) or not agent or not rid:
@@ -233,76 +265,154 @@ class Brain:
             raise ValueError('invalid executive')
         decision_id = o.get('decision_id')
         decision_id = decision_id[:64] if isinstance(decision_id, str) else ''
+        return agent, rid, needs, candidates, traits, executive, decision_id
+
+    def observe(self, o):
+        agent, rid, needs, candidates, traits, executive, decision_id = self._validate(o)
         now = time.time()
+        # Phase 1 (short transaction): store events, check idempotency, read experience.
         with closing(self.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             ack = []
             for e in o.get('events', []):
-                db.execute('INSERT OR IGNORE INTO episodes VALUES (?,?,?,?,?,?,?)', (agent,e['id'],now,e['action'],e['target'],int(e['success']),json.dumps(e)))
+                cur = db.execute('INSERT OR IGNORE INTO episodes VALUES (?,?,?,?,?,?,?)', (agent, e['id'], now, e['action'], e['target'], int(e['success']), json.dumps(e)))
                 ack.append(e['id'])
-            prior = db.execute('SELECT payload FROM decisions WHERE agent=? AND id=?',(agent,rid)).fetchone()
+                if cur.rowcount and e.get('kind', 'outcome') == 'outcome':
+                    db.execute('INSERT INTO target_stats VALUES (?,?,?,1) ON CONFLICT(agent,target) DO UPDATE SET total=total+excluded.total, n=n+1',
+                               (agent, e['target'], 1.0 if e['success'] else -1.0))
+            prior = db.execute('SELECT payload FROM decisions WHERE agent=? AND id=?', (agent, rid)).fetchone()
             if prior:
                 return {**json.loads(prior['payload']), 'ack': ack}
-            db.execute('INSERT INTO observations VALUES (?,?,?,?)',(agent,rid,now,json.dumps({k:v for k,v in o.items() if k!='events'})))
+            # Only the situation is kept per request, not the full candidate list
+            # (that made the database grow by ~17 KB per decision).
+            db.execute('INSERT INTO observations VALUES (?,?,?,?)', (agent, rid, now, json.dumps({k: o[k] for k in OBSERVATION_FIELDS if k in o})))
             for p in o.get('visible', []):
-                db.execute('INSERT OR REPLACE INTO places VALUES (?,?,?,?,?,?,?)',(agent,p['id'],p['kind'],p['x'],p['y'],int(p['available']),now))
+                db.execute('INSERT OR REPLACE INTO places VALUES (?,?,?,?,?,?,?)', (agent, p['id'], p['kind'], p['x'], p['y'], int(p['available']), now))
             # Outcome history is individual to the agent. It adjusts target preferences,
             # but can never create an action that the simulator did not offer.
-            # Only outcome episodes count; perceptual memories ("discovered a bush")
-            # are stored but must not bias preferences. v0.1 events have no kind
-            # and are treated as outcomes.
-            history = {r['target']: r['quality'] for r in db.execute(
-                "SELECT target, AVG(CASE WHEN success THEN 1.0 ELSE -1.0 END) quality FROM episodes "
-                "WHERE agent=? AND COALESCE(json_extract(payload,'$.kind'),'outcome')='outcome' GROUP BY target", (agent,))}
-            chosen, thoughts, reason = deliberate(needs, candidates, history, o.get('rates'), traits)
-            goal = GOALS.get(chosen['action'],'Orient') if chosen['action'] != 'search' else 'Search for ' + ('water' if chosen.get('need') == 'thirst' else 'food')
-            result = {'request_id':rid,'decision_id':decision_id,'action':chosen['action'],'target':chosen['target'],'goal':goal,'reason':reason,'thoughts':thoughts,'expires_in':5}
-            db.execute('INSERT INTO decisions VALUES (?,?,?,?)',(agent,rid,now,json.dumps(result)))
+            history = {r['target']: r['total'] / r['n'] for r in db.execute('SELECT target, total, n FROM target_stats WHERE agent=? AND n > 0', (agent,))}
+            lessons = [r['text'] for r in db.execute('SELECT text FROM reflections WHERE agent=? AND kind=? ORDER BY at DESC LIMIT 6', (agent, 'insight'))]
+        # Phase 2 (no lock held): deliberate, and let the language model decide.
+        report = {}
+        chosen, thoughts, reason = deliberate(needs, candidates, history, o.get('rates'), traits, report)
+        mode, llm_info, focus = 'formula', None, ''
+        if self.mind is not None and candidates:
+            goal_keys = [g.get('key') for g in (executive or {}).get('goals', []) if isinstance(g, dict) and isinstance(g.get('key'), str)]
+            examined = {i: report[id(c)] for i, c in enumerate(candidates) if id(c) in report}
+            try:
+                d = self.mind.decide(o, candidates, examined, lessons, goal_keys)
+                advised = chosen
+                chosen = candidates[d['choice']]
+                thoughts = d['thoughts'] + ([f"(The formula would have chosen to {label(advised)})"] if advised is not chosen else [])
+                thoughts.append(f"Decided to {label(chosen)}")
+                reason = f"{self.mind.provider}: {d['reason']}" if d['reason'] else f"{self.mind.provider} decision"
+                mode, focus = 'llm', d['focus']
+                llm_info = {**self.mind.describe(), 'ms': d['ms']}
+                self.llm_stats['decisions'] += 1
+                self.llm_stats['last_ms'] = d['ms']
+            except Exception as e:   # any model failure falls back to the formula
+                self.llm_stats['fallbacks'] += 1
+                self.llm_stats['last_error'] = str(e)[:200]
+                reason += f" (language model unavailable: {str(e)[:80]})"
+                mode = 'fallback'
+        goal = GOALS.get(chosen['action'], 'Orient') if chosen['action'] != 'search' else 'Search for ' + ('water' if chosen.get('need') == 'thirst' else 'food')
+        result = {'request_id': rid, 'decision_id': decision_id, 'action': chosen['action'], 'target': chosen['target'], 'goal': goal,
+                  'reason': reason[:300], 'thoughts': [t[:200] for t in thoughts[:8]], 'expires_in': 5, 'mode': mode, 'focus': focus,
+                  'llm': llm_info}
+        # Phase 3: record the decision and the executive's state.
+        with closing(self.connect()) as db, db:
+            db.execute('INSERT OR IGNORE INTO decisions VALUES (?,?,?,?)', (agent, rid, now, json.dumps(result)))
             if executive is not None:
                 # Strategic state (goal hierarchy, plan, forecast, loop alerts) is
                 # Godot's; Python keeps a bounded history of it for analysis.
                 g = executive.get('goal')
                 gl = g.get('label', '') if isinstance(g, dict) and isinstance(g.get('label', ''), str) else ''
-                db.execute('INSERT OR REPLACE INTO executive VALUES (?,?,?,?,?,?)',(agent,rid,now,decision_id,gl[:120],json.dumps({**executive, 'traits': traits or {}})))
-                db.execute('DELETE FROM executive WHERE agent=? AND rowid NOT IN (SELECT rowid FROM executive WHERE agent=? ORDER BY at DESC, rowid DESC LIMIT ?)',(agent,agent,EXECUTIVE_KEEP))
-            return {**result,'ack':ack}
+                db.execute('INSERT OR REPLACE INTO executive VALUES (?,?,?,?,?,?)', (agent, rid, now, decision_id, gl[:120], json.dumps({**executive, 'traits': traits or {}})))
+                db.execute('DELETE FROM executive WHERE agent=? AND rowid NOT IN (SELECT rowid FROM executive WHERE agent=? ORDER BY at DESC, rowid DESC LIMIT ?)', (agent, agent, EXECUTIVE_KEEP))
+        return {**result, 'ack': ack}
+
+    def reflect(self, r):
+        """Dream-time consolidation by the language model. Ideas are only
+        suggestions: Godot accepts those naming a blueprint it knows."""
+        agent, rid = r.get('agent'), r.get('request_id')
+        if not isinstance(agent, str) or not isinstance(rid, str) or not agent or not rid:
+            raise ValueError('invalid identity')
+        if not isinstance(r.get('memories', []), list) or not isinstance(r.get('blueprints', []), list):
+            raise ValueError('invalid reflection request')
+        if self.mind is None:
+            return {'request_id': rid, 'mode': 'none', 'dream': '', 'insights': [], 'ideas': []}
+        with closing(self.connect()) as db:
+            prior = [x['text'] for x in db.execute('SELECT text FROM reflections WHERE agent=? AND kind=? ORDER BY at DESC LIMIT 8', (agent, 'insight'))]
+        try:
+            out = self.mind.reflect({**r, 'prior': prior})
+        except Exception as e:
+            self.llm_stats['last_error'] = str(e)[:200]
+            return {'request_id': rid, 'mode': 'fallback', 'error': str(e)[:200], 'dream': '', 'insights': [], 'ideas': []}
+        self.llm_stats['reflections'] += 1
+        now = time.time()
+        with closing(self.connect()) as db, db:
+            for i, (kind, text) in enumerate([('dream', out['dream'])] + [('insight', t) for t in out['insights']]):
+                if text:
+                    db.execute('INSERT OR REPLACE INTO reflections VALUES (?,?,?,?,?,?)', (agent, f'{rid}-{i}', now, kind, text, self.mind.provider))
+        return {'request_id': rid, 'mode': 'llm', **out, 'llm': self.mind.describe()}
+
+    def status(self):
+        return {'status': 'ok', 'mode': 'llm' if self.mind else 'formula', 'llm': self.mind.describe() if self.mind else None, 'stats': dict(self.llm_stats)}
 
     def memory(self, agent):
         with closing(self.connect()) as db:
             episodes = []
-            for r in db.execute("SELECT id,action,target,success,at,json_extract(payload,'$.kind') kind,json_extract(payload,'$.note') note FROM episodes WHERE agent=? ORDER BY rowid DESC LIMIT 30",(agent,)):
+            for r in db.execute("SELECT id,action,target,success,at,json_extract(payload,'$.kind') kind,json_extract(payload,'$.note') note FROM episodes WHERE agent=? ORDER BY rowid DESC LIMIT 30", (agent,)):
                 e = dict(r); e['kind'] = e['kind'] or 'outcome'; episodes.append(e)
-            counts = {t: db.execute(f'SELECT COUNT(*) FROM {t} WHERE agent=?',(agent,)).fetchone()[0] for t in ('episodes','places','decisions','observations','executive')}
-            last = db.execute('SELECT payload FROM executive WHERE agent=? ORDER BY at DESC, rowid DESC LIMIT 1',(agent,)).fetchone()
-            goals = [dict(r) for r in db.execute('SELECT goal, COUNT(*) n FROM executive WHERE agent=? AND goal <> ? GROUP BY goal ORDER BY n DESC LIMIT 8',(agent,''))]
-            return { 'agent': agent, 'places':[dict(r) for r in db.execute('SELECT id,kind,x,y,available,last_seen FROM places WHERE agent=? ORDER BY id',(agent,))], 'episodes':episodes, 'counts':counts,
-                     'executive': json.loads(last['payload']) if last else None, 'goal_history': goals }
+            counts = {t: db.execute(f'SELECT COUNT(*) FROM {t} WHERE agent=?', (agent,)).fetchone()[0] for t in ('episodes', 'places', 'decisions', 'observations', 'executive', 'reflections')}
+            last = db.execute('SELECT payload FROM executive WHERE agent=? ORDER BY at DESC, rowid DESC LIMIT 1', (agent,)).fetchone()
+            goals = [dict(r) for r in db.execute('SELECT goal, COUNT(*) n FROM executive WHERE agent=? AND goal <> ? GROUP BY goal ORDER BY n DESC LIMIT 8', (agent, ''))]
+            refl = [dict(r) for r in db.execute('SELECT at, kind, text, source FROM reflections WHERE agent=? ORDER BY at DESC LIMIT 10', (agent,))]
+            return {'agent': agent, 'places': [dict(r) for r in db.execute('SELECT id,kind,x,y,available,last_seen FROM places WHERE agent=? ORDER BY id', (agent,))], 'episodes': episodes, 'counts': counts,
+                    'executive': json.loads(last['payload']) if last else None, 'goal_history': goals, 'reflections': refl, **self.status()}
+
 
 def handler_for(brain):
     from urllib.parse import urlparse, parse_qs
     class Handler(BaseHTTPRequestHandler):
         def reply(self, status, data):
-            body=json.dumps(data).encode(); self.send_response(status); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+            body = json.dumps(data).encode(); self.send_response(status); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
         def do_GET(self):
-            u=urlparse(self.path)
-            if u.path=='/health': self.reply(200,{'status':'ok'})
-            elif u.path=='/memory': self.reply(200,brain.memory(parse_qs(u.query).get('agent',['echo-01'])[0]))
-            else: self.reply(404,{'error':'not found'})
+            u = urlparse(self.path)
+            if u.path == '/health': self.reply(200, brain.status())
+            elif u.path == '/memory': self.reply(200, brain.memory(parse_qs(u.query).get('agent', ['echo-01'])[0]))
+            else: self.reply(404, {'error': 'not found'})
         def do_POST(self):
-            if self.path!='/observe': return self.reply(404,{'error':'not found'})
+            routes = {'/observe': brain.observe, '/reflect': brain.reflect}
+            if self.path not in routes: return self.reply(404, {'error': 'not found'})
             try:
-                n=int(self.headers.get('Content-Length','0'))
-                if not 0<n<=262144: raise ValueError('invalid request size')
-                o=json.loads(self.rfile.read(n)); self.reply(200,brain.observe(o))
-            except (KeyError,TypeError,ValueError,OverflowError) as e: self.reply(400,{'error':str(e)})
+                n = int(self.headers.get('Content-Length', '0'))
+                if not 0 < n <= 262144: raise ValueError('invalid request size')
+                self.reply(200, routes[self.path](json.loads(self.rfile.read(n))))
+            except (KeyError, TypeError, ValueError, OverflowError) as e: self.reply(400, {'error': str(e)})
+        def log_message(self, fmt, *args):
+            if not self.path.startswith(('/observe', '/memory', '/health')):
+                super().log_message(fmt, *args)
     return Handler
 
+
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--db',default=str(Path(__file__).with_name('echo.sqlite3'))); p.add_argument('--port',type=int,default=8765); args=p.parse_args()
-    server=ThreadingHTTPServer(('127.0.0.1',args.port),handler_for(Brain(args.db)))
-    print(f'ECHO cognition listening on http://127.0.0.1:{args.port}',flush=True)
+    p = argparse.ArgumentParser(description='ECHO cognition service')
+    p.add_argument('--db', default=str(Path(__file__).with_name('echo.sqlite3')))
+    p.add_argument('--port', type=int, default=8765)
+    p.add_argument('--llm', choices=('auto', 'claude', 'ollama', 'none'), default='auto',
+                   help='who decides: auto = Claude if credentials exist, else a running Ollama, else the formula')
+    p.add_argument('--model', default=None, help='model id (default claude-opus-5-5, or llama3.1:8b for Ollama)')
+    p.add_argument('--ollama-url', default='http://127.0.0.1:11434')
+    p.add_argument('--effort', choices=('low', 'medium', 'high', 'xhigh', 'max'), default='low', help='Claude thinking effort for decisions')
+    args = p.parse_args()
+    import llm
+    mind, note = (None, 'disabled with --llm none') if args.llm == 'none' else llm.make_mind(args.llm, args.model, args.ollama_url, args.effort)
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(Brain(args.db, mind)))
+    who = f"{mind.provider} ({mind.model})" if mind else f"the deliberation formula ({note})"
+    print(f'ECHO cognition listening on http://127.0.0.1:{args.port}; decisions by {who}', flush=True)
     try: server.serve_forever()
     except KeyboardInterrupt: pass
     finally: server.server_close()
 
-if __name__=='__main__': main()
+if __name__ == '__main__': main()

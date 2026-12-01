@@ -1,5 +1,10 @@
 # ECHO v0.3 cognition: root cause and adaptive architecture
 
+> **v0.4:** a language model (Claude or Ollama) can make the decisions and
+> reflect at dream time. See §10. Everything below still applies: the
+> executive, planner and formula prepare the options and advice the model
+> chooses from, and take over whenever it is unavailable.
+
 ## 1. The stuck-agent incident
 
 ### What was observed
@@ -236,3 +241,55 @@ and when.
   returns the latest plus a goal histogram from `/memory`.
 * **Pond levels have no visual yet** beyond the observatory and inspector.
   The terrain tiles do not change as a pond drains.
+
+## 10. Language-model cognition (v0.4)
+
+### Why the server seemed unable to decide
+
+Its history from the live session (12:02–12:06, about 3 decisions per real
+second) showed that it answered every request. The agent, however, was on a
+survival treadmill at day 200: energy 0, health 0, every errand about 40
+sim-seconds long. Hunger rose by about 31 on each round trip while a meal
+removed 45, and on each cycle deliberation picked a shelter rest at hunger 88
+that the executive abandoned on its first frame. Two server problems added to
+it: each decision re-aggregated all 46,737 episodes (about 85 ms) and stored the full
+17 KB request, which is why `echo.sqlite3` reached 643 MB.
+
+Fixes: while hunger or thirst is critical and relief exists, the executive
+offers only relief (`Executive.annotate`), so deliberation (formula or LLM)
+can no longer pick something that is abandoned at once. Experience is now a
+running sum (`target_stats`, seeded once from existing episodes), and
+observations store only the situation, without the candidate list. Existing
+rows are kept.
+
+### Flow
+
+```
+Godot _decide -> executive + candidates + memories + forecast -> POST /observe
+  CognitionClient: LLM mode? hold the world (tree paused; client and observatory keep running)
+Python Brain.observe
+  phase 1 (short transaction): events, idempotency, experience, stored lessons
+  phase 2 (no lock): deliberate() -> advice per option -> Mind.decide() (strict JSON schema)
+          ok -> mode "llm", focus, thoughts      error/invalid -> mode "fallback" (formula's choice)
+  phase 3: store decision + executive snapshot
+Godot: validate (request id, age, offered) -> release the world -> start_action; focus -> Executive.set_focus
+At dream time: Dreamer (local) + POST /reflect -> Mind.reflect -> dream, lessons (SQLite), ideas (validated in Godot)
+```
+
+### Safeguards
+
+| Risk | Guard |
+|---|---|
+| The model invents an action | The schema enum admits only offered indices, the server validates again, and Godot accepts only an offered (action, target). |
+| The model is slow or down | It has a 90 s real-time watchdog in the client, which runs while the world is held. The formula fallback runs on the server, and the local policy on the client. |
+| The world never resumes | Every response path, error and watchdog releases the hold. An observer pause is kept separately. |
+| Bad ideas from dreams | Only known blueprints are accepted (not paths or bridges, which need a place), with no duplicates, no tools already owned, and priority clamped to 0–30. |
+| Focus overrides survival | Immediate goals always come first, and an unknown goal key is ignored. |
+| Prompt bloat | Memories (12), lessons (6), goals (6) and option labels are all truncated. |
+
+Providers live in `server/llm.py`. `ClaudeMind` uses the official SDK
+(`client.beta.messages.create` with structured outputs, adaptive thinking at
+the chosen effort, a cached system prompt and `fallbacks: "default"`).
+`OllamaMind` uses Ollama's `/api/chat` with a JSON-schema `format`.
+`tests/test_llm.py` covers both with fakes. No real model was available when
+this was written, so live model quality is untested.

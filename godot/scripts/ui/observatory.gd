@@ -43,6 +43,8 @@ var _refresh := 0.0
 
 
 func _ready() -> void:
+	# Keep the instruments live while the world is held for a thinking model.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	world = get_parent() as World
 	tools = world.get_node("ObserverTools")
 	overlay = world.get_node("DebugOverlay")
@@ -459,11 +461,15 @@ func _process(delta: float) -> void:
 	_memories.text = m.strip_edges()
 	var mind := a.mind
 	var py := mind.status
-	if mind.online and mind.last_latency_ms >= 0:
+	if mind.llm_mode:
+		py += " · %s %s" % [str(mind.llm_info.get("provider", "LLM")), str(mind.llm_info.get("model", ""))]
+	if mind.thinking:
+		py += " · thinking… (world held)"
+	elif mind.online and mind.last_latency_ms >= 0:
 		py += " · %d ms" % mind.last_latency_ms
 	_labels.python.text = py
 	_labels.python.add_theme_color_override("font_color", C_ACCENT if mind.online else C_WARN)
-	_put("decisions", "%d python · %d local" % [mind.decisions_remote, mind.decisions_local])
+	_put("decisions", "%d python (%d by the language model, %d formula fallbacks) · %d local" % [mind.decisions_remote, mind.decisions_llm, mind.llm_fallbacks, mind.decisions_local])
 	var counts_p: Dictionary = mind.persisted.get("counts", {})
 	if counts_p.is_empty():
 		_put("sqlite", "not reachable" if not mind.online else "awaiting first sync")

@@ -153,6 +153,9 @@ func _ready() -> void:
 	mind.base_url = str(_mind_cfg.get("python", CognitionClient.DEFAULT_URL))
 	add_child(mind)
 	mind.decided.connect(_on_decided)
+	mind.reflected.connect(_on_reflected)
+	# While a language model decides, the world stands still.
+	mind.hold_world = func(on: bool): world.set_thinking(on)
 	world.night_changed.connect(_on_night_changed)
 	var n := world.layout.size.x * world.layout.size.y
 	if seen.size() != n:
@@ -247,7 +250,7 @@ func _physics_process(delta: float) -> void:
 				_decide()
 		"thinking":
 			# Asynchronous safety: a decision that never comes back must not freeze the body.
-			if Time.get_ticks_msec() - _think_started_ms > THINK_TIMEOUT_MS:
+			if Time.get_ticks_msec() - _think_started_ms > mind.think_limit_ms():
 				mind.force_local("decision timed out")
 		"moving":
 			_follow(delta)
@@ -359,8 +362,11 @@ func _decide() -> void:
 		"needs": needs.snapshot(), "visible": visible, "position": {"x": t.x, "y": t.y},
 		"inventory": inventory.duplicate(), "goal": goal, "tools": tools.keys(),
 		"project": str(project.get("bp", "")), "rates": Deliberation.DEFAULT_RATES,
-		"clock": {"day": world.day_number(), "time": snappedf(world.time_of_day(), 0.001), "night": world.is_night()},
+		"clock": {"day": world.day_number(), "time": snappedf(world.time_of_day(), 0.001), "night": world.is_night(), "raining": World.raining},
 		"stage": Progression.stage_name(stage),
+		# Context for a language model: what ECHO remembers and foresees.
+		"memories": journal.recent.slice(0, 12).map(func(m): return str(m.get("text", ""))),
+		"forecast": {"water": Forecast.describe("water", executive.forecast.get("water", {})), "food": Forecast.describe("food", executive.forecast.get("food", {}))},
 	}
 	mind.request_decision(agent_id, payload, offered, needs.snapshot())
 
@@ -370,6 +376,8 @@ func _on_decided(c: Dictionary, why: String, source: String, p_thoughts: Array =
 		return
 	decision_source = source
 	thoughts = p_thoughts
+	if mind.last_focus != "":
+		executive.set_focus(mind.last_focus, world.elapsed)
 	# Keep the moments of real doubt or caution as memories, without repeats.
 	for th in thoughts:
 		var s := str(th)
@@ -1281,6 +1289,44 @@ func _maybe_dream(deep: bool) -> void:
 		remember_kind("insight", "Had an idea: %s, because %s" % [_verb_for(str(idea.bp)).trim_prefix("to "), idea.why], "idea", "idea:" + str(idea.bp))
 	if r.abandon != "":
 		_abandon_project(r.abandon)
+	# A language model, if the service has one, reflects on the same experience.
+	var bps: Array = Blueprints.ALL.keys().filter(func(b): return Blueprints.get_bp(b).get("kind", "") != "tool" or not tools.has(b))
+	mind.request_reflection(agent_id, {"memories": journal.recent.slice(0, 30).map(func(m): return str(m.get("text", ""))),
+		"needs": needs.snapshot(), "inventory": inventory.duplicate(), "tools": tools.keys(), "built": built_counts.duplicate(),
+		"stage": Progression.stage_name(stage), "ideas": ideas.map(func(i): return str(i.bp)), "project": str(project.get("bp", "")),
+		"forecast": {"water": Forecast.describe("water", executive.forecast.get("water", {})), "food": Forecast.describe("food", executive.forecast.get("food", {}))},
+		"blueprints": bps})
+
+
+## The language model's reflection: its dream and insights become memories;
+## its project ideas are accepted only for known blueprints that are not
+## already held, under way, or (for tools) already owned.
+func _on_reflected(r: Dictionary) -> void:
+	var dream := str(r.get("dream", "")).substr(0, 300)
+	if dream != "":
+		remember_kind("dream", dream, "dream", "self")
+	var insights: Variant = r.get("insights", [])
+	if insights is Array:
+		for t in (insights as Array).slice(0, 3):
+			if t is String and t != "":
+				remember_kind("insight", (t as String).substr(0, 200), "insight", "self")
+	var proposed: Variant = r.get("ideas", [])
+	if not proposed is Array:
+		return
+	for i in (proposed as Array).slice(0, 2):
+		if not i is Dictionary:
+			continue
+		var bp := str(i.get("bp", ""))
+		var known_bp := Blueprints.get_bp(bp)
+		if known_bp.is_empty() or ideas.any(func(x): return str(x.bp) == bp) or str(project.get("bp", "")) == bp:
+			continue
+		if str(known_bp.kind) == "tool" and tools.has(bp):
+			continue
+		if bp in ["path", "bridge"]:
+			continue   # these need a concrete place, which only the Dreamer supplies
+		var why := str(i.get("why", "it came to me in a dream")).substr(0, 120)
+		ideas.append({"bp": bp, "priority": clampf(float(i.get("priority", 10.0)), 0.0, 30.0), "why": why, "source": "llm"})
+		remember_kind("insight", "Had an idea: %s, because %s" % [_verb_for(bp).trim_prefix("to "), why], "idea", "idea:" + bp)
 
 
 ## kind "interrupted" is logged but excluded from experience-based preference.

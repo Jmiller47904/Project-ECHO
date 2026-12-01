@@ -75,6 +75,11 @@ var built_serial := 0
 ## Terrain the agents changed: {"paths": [[x, y], ...], "bridges": [{"pond": id, "tiles": [[x, y], ...]}]}
 var terrain_edits := {"paths": [], "bridges": []}
 var last_save_msec := -1
+## Pause requested by the observer, and pause while a language model decides.
+## The tree is paused while either holds, so needs and time stand still while
+## ECHO thinks and every action is the model's own choice.
+var _user_paused := false
+var thinking := false
 var last_save_ok := true
 var load_note := ""
 
@@ -486,11 +491,18 @@ func set_speed(s: float) -> void:
 
 
 func set_paused(p: bool) -> void:
-	get_tree().paused = p
+	_user_paused = p
+	get_tree().paused = _user_paused or thinking
 
 
 func is_paused() -> bool:
-	return get_tree().paused
+	return _user_paused
+
+
+func set_thinking(t: bool) -> void:
+	thinking = t
+	if is_inside_tree():
+		get_tree().paused = _user_paused or thinking
 
 
 func mark_dirty() -> void:

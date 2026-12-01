@@ -84,6 +84,8 @@ var _alert_at := -1.0             ## last alert time (for recovery credit)
 var _voiced: Dictionary = {}
 var _near_miss_at := -1e9
 var _nav_rev := 0
+var _focus := {}                  ## {key, until}: a goal a language model asked to pursue
+const FOCUS_TIME := 120.0
 
 
 func _init(t: Traits = null) -> void:
@@ -343,6 +345,15 @@ func _select_and_plan(agent: Node, now: float) -> void:
 		if (g.alts as Array).is_empty() or float(blocked_goals.get(str(g.key), -1.0)) > now:
 			continue
 		order.append(g)
+	# A language model may name a goal to focus on; it is honoured like a
+	# commitment, but immediate survival goals still come first.
+	if not _focus.is_empty() and now < float(_focus.until):
+		for g in order:
+			if str(g.key) == str(_focus.key) and str(order[0].level) != "immediate":
+				order.erase(g)
+				order.push_front(g)
+				current = {}
+				break
 	if not current.is_empty() and order.has(current):
 		var top: Dictionary = order[0]
 		var keep := now < _lock_until or float(top.priority) < float(current.priority) + traits.hysteresis()
@@ -387,6 +398,11 @@ func _select_and_plan(agent: Node, now: float) -> void:
 	step = new_step
 
 
+func set_focus(key: String, now: float) -> void:
+	if goals.any(func(g): return str(g.key) == key):
+		_focus = {"key": key, "until": now + FOCUS_TIME}
+
+
 func _banned_for(goal_key: String, now: float) -> Dictionary:
 	var out := {}
 	for k in bans:
@@ -425,6 +441,18 @@ func plan_text(r: Dictionary) -> String:
 func annotate(list: Array, agent: Node) -> Array:
 	var now: float = agent.world.elapsed
 	var out := filter_blocked(list, now)
+	# While hunger or thirst is critical, an option that relieves neither would
+	# be abandoned on its first frame (should_interrupt). Offering it anyway let
+	# deliberation pick a shelter rest at hunger 88 again and again, so the agent
+	# never recovered energy. Offer only relief while relief exists.
+	var crit: Array = []
+	for k in ["thirst", "hunger"]:
+		if float(agent.needs.values.get(k, 0.0)) >= CRITICAL:
+			crit.append(k)
+	if not crit.is_empty():
+		var relief := out.filter(func(c): return crit.has(_serves(c)))
+		if not relief.is_empty():
+			out = relief
 	var proj := str(agent.project.get("bp", ""))
 	var any_match := false
 	var lvl := str(active.get("level", ""))
@@ -677,7 +705,8 @@ func summary() -> Dictionary:
 	return {
 		"goal": {"key": str(active.get("key", "")), "level": str(active.get("level", "")), "label": str(active.get("label", "")),
 			"why": str(active.get("why", "")), "priority": snappedf(float(active.get("priority", 0.0)), 0.1)},
-		"plan": (plan.get("steps", []) as Array).duplicate(), "step": step, "cost": float(plan.get("cost", 0.0)),
+		"plan": (plan.get("steps", []) as Array).duplicate(), "plan_text": plan_text(plan), "step": step, "cost": float(plan.get("cost", 0.0)),
+		"focus": str(_focus.get("key", "")),
 		"considered": (plan.get("considered", []) as Array).size(),
 		"goals": goals.slice(0, 6).map(func(g): return {"key": g.key, "level": g.level, "label": g.label, "priority": snappedf(float(g.priority), 0.1), "parent": str(g.get("parent", ""))}),
 		"forecast": {"water": (forecast.get("water", {}) as Dictionary).get("status", "?"), "food": (forecast.get("food", {}) as Dictionary).get("status", "?")},

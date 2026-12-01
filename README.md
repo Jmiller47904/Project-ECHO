@@ -1,9 +1,13 @@
-# Project ECHO — artificial life prototype v0.3.0-dev
+# Project ECHO — artificial life prototype v0.4.0-dev
 
 A local desktop artificial-life experiment. ECHO is an autonomous simulated
 agent living in a persistent woodland habitat. It perceives, remembers, and
-pursues its own needs. It is not a claim of consciousness. No cloud service,
-paid API or external Python package is needed.
+pursues its own needs. It is not a claim of consciousness.
+
+Without a language model, nothing beyond Godot and Python is needed. With one
+(v0.4), a **language model makes ECHO's decisions** while the cognition server
+is on: either Claude (paid Anthropic API, needs `pip install anthropic` and a
+key) or a local Ollama model (free and private). See *Language model* below.
 
 > **Milestone status:** the v0.2 simulation, navigation, cognition, observatory
 > and tests are complete and passing, and the Tiny Swords art is integrated
@@ -29,6 +33,49 @@ Optional run flags (after `--`, e.g. in Project > Project Settings > Run or from
 the command line): `--offline`, `--fresh` (ignore saves), `--no-autosave`,
 `--seed=N`, `--python=http://host:port`, `--speed=N`,
 `--start-needs=hunger,thirst,energy,curiosity`.
+
+## Language model (v0.4)
+
+Start the server as usual. By default (`--llm auto`) it uses Claude if
+Anthropic credentials are present, otherwise a running Ollama, otherwise the
+deliberation formula. The first line it prints says which one decides.
+
+```
+# Claude: one-time setup
+py -3 -m pip install anthropic
+$env:ANTHROPIC_API_KEY = "sk-ant-..."        # or: ant auth login
+py -3 server/cognition.py --llm claude      # default model claude-opus-5-5, effort low
+
+# Local model with Ollama (https://ollama.com): one-time setup
+ollama pull llama3.1:8b
+py -3 server/cognition.py --llm ollama      # --model <name> for another model
+
+py -3 server/cognition.py --llm none        # the deterministic formula only
+```
+
+* **What the model decides:** every action. It sees ECHO's needs, health,
+  inventory, forecast, goal hierarchy and plan, recent memories, its own
+  stored lessons, and the numbered options Godot verified as feasible, each
+  with the formula's score and foreseen risks as advice. It answers in a
+  strict JSON schema: one option index, an optional goal to focus on, and a
+  short train of thought. It can only pick an offered option, and Godot
+  checks the answer again.
+* **What else it does:** when ECHO dreams, the model reflects on recent
+  experience. It writes a dream, up to 3 lessons (stored in SQLite and
+  shown to it in later decisions) and up to 2 project ideas (accepted only
+  for known blueprints). Its goal focus steers the executive for 2 minutes,
+  but immediate survival goals still come first.
+* **The world waits for it:** while a model decides, the simulation is held
+  still (the observatory shows *thinking… (world held)*). Every action is
+  therefore the model's own choice, and simulation speed depends on how
+  fast the model answers.
+* **It never stalls ECHO:** if the model errors, declines, answers with
+  something that was not offered, or takes over 90 s, the formula decides
+  instead, and the reply records why.
+* **Cost (Claude):** each decision sends about 2,000 tokens of context. With
+  Claude Opus 5.5 at low effort that is roughly $0.01–0.03 per decision, and
+  ECHO makes about 10 decisions per sim-minute. Server-side refusal fallbacks
+  are enabled, so a declined request is retried on a fallback model.
 
 ## Observer controls
 

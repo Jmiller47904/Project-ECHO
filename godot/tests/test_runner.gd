@@ -68,6 +68,7 @@ func _run() -> void:
 	await test_traits()
 	await test_water_mechanics()
 	test_health()
+	await test_llm_mode()
 	await test_survival()
 	if results.size() < EXPECTED_MIN_CHECKS:
 		check("all test sections ran", false, "only %d checks recorded; a test crashed" % results.size())
@@ -194,10 +195,13 @@ func test_policy_validation() -> void:
 	c._needs = needs
 	c._request_id = "rq"
 	c._sent_at = Time.get_ticks_msec()
+	c._pending = true
 	c._on_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), JSON.stringify({"request_id": "rq", "action": "teleport", "target": "b1", "ack": []}).to_utf8_buffer())
 	check("unoffered Python action is rejected and falls back locally", got.size() == 1 and got[0][1] == "local")
+	c._pending = true
 	c._on_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), JSON.stringify({"request_id": "rq", "action": "eat", "target": "b2", "ack": []}).to_utf8_buffer())
 	check("offered Python action is accepted", got.size() == 2 and got[1] == ["b2", "python"])
+	c._pending = true
 	c._on_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), JSON.stringify({"request_id": "other", "action": "eat", "target": "b2", "ack": []}).to_utf8_buffer())
 	check("response with wrong request id is rejected", got.size() == 3 and got[2][1] == "local")
 	c.queue_free()
@@ -910,6 +914,81 @@ func test_health() -> void:
 	var h := float(n.values.health)
 	n.tick(10.0, false)
 	check("health recovers when needs are met", float(n.values.health) > h)
+
+
+## v0.4: a language model on the Python side decides. The world is held
+## still while it thinks, its focus steers the executive, and its reflections
+## are validated before they become ideas.
+func test_llm_mode() -> void:
+	var w := await _spawn_world()
+	var agent := w.primary_agent()
+	var c := agent.mind
+	c.enabled = true
+	c._set_llm(true, {"provider": "stub", "model": "m"})
+	check("LLM mode gives the model time to think", c.think_limit_ms() >= 60000 and c._http.timeout >= 60.0)
+	c._offered = [{"action": "rest", "target": "self", "distance": 0}, {"action": "drink", "target": "p", "distance": 1}]
+	c._needs = agent.needs.snapshot()
+	c._request_id = "rq-llm"
+	c._sent_at = Time.get_ticks_msec()
+	c._pending = true
+	c._hold(true)
+	check("the world is held while the model decides", get_tree().paused and w.thinking and c.thinking)
+	var t0 := w.elapsed
+	for i in 5:
+		await get_tree().process_frame
+	check("time and needs stand still during the hold", is_equal_approx(w.elapsed, t0))
+	var got: Array = []
+	c.decided.connect(func(cand, _r, src, _t): got.append([cand.target, src]))
+	c._on_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), JSON.stringify({"request_id": "rq-llm", "action": "drink", "target": "p",
+		"mode": "llm", "focus": "water_reliable", "llm": {"provider": "stub", "model": "m"}, "thoughts": ["Water first."], "ack": []}).to_utf8_buffer())
+	check("the model's choice is accepted and the world released", got.size() == 1 and got[0][0] == "p" and str(got[0][1]).begins_with("stub") and not get_tree().paused and c.last_focus == "water_reliable", str(got))
+	w.set_paused(true)
+	c._hold(true)
+	c._hold(false)
+	check("releasing the hold keeps an observer pause", get_tree().paused)
+	w.set_paused(false)
+	# Watchdog: a reply that never comes cannot freeze the world.
+	c._pending = true
+	c._hold(true)
+	c._think_limit_ms = 1
+	c._sent_at = Time.get_ticks_msec() - 10
+	c._process(0.0)
+	check("an overdue model reply is abandoned and the world released", not c._pending and not get_tree().paused and got.size() == 2 and got[1][1] == "local")
+	c._on_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), JSON.stringify({"request_id": "rq-llm", "action": "rest", "target": "self", "mode": "llm", "ack": []}).to_utf8_buffer())
+	check("a late reply after the watchdog is ignored", got.size() == 2)
+	c.enabled = false
+	agent.set_physics_process(false)
+	# Focus.
+	agent.needs.load_values({"hunger": 20, "thirst": 20, "energy": 90, "curiosity": 50})
+	agent.executive.think(agent)
+	var keys: Array = agent.executive.goals.map(func(g): return g.key)
+	var other := ""
+	for k in keys:
+		if k != str(agent.executive.active.get("key", "")) and agent.executive.goals.any(func(g): return g.key == k and not (g.alts as Array).is_empty()):
+			other = k
+	if other != "":
+		agent.executive.set_focus(other, w.elapsed)
+		agent.executive.think(agent)
+		check("the model's focus steers the executive", str(agent.executive.active.get("key", "")) == other or agent.executive.blocked_goals.has(other), "%s -> %s" % [other, agent.executive.active.get("key", "")])
+	agent.executive.set_focus("made_up_goal", w.elapsed)
+	check("an unknown focus is ignored", str(agent.executive._focus.get("key", "")) != "made_up_goal")
+	# Critical needs: only relief is offered while relief exists.
+	agent.needs.load_values({"hunger": 95, "thirst": 30, "energy": 0, "curiosity": 50})
+	agent.sense()
+	var cands := agent.build_candidates()
+	var has_food := cands.any(func(x): return x.action == "eat" or (x.action == "search" and x.get("need", "") == "hunger"))
+	check("while starving, options that would be abandoned are not offered", not has_food or cands.all(func(x): return x.action == "eat" or x.action == "search" or (x.action == "gather" and x.get("resource", "") == "food")),
+		str(cands.map(func(x): return x.action)))
+	# Reflection.
+	var before := agent.ideas.size()
+	agent._on_reflected({"dream": "I dreamt of rain.", "insights": ["Rain fills the ponds.", 5], "ideas": [
+		{"bp": "rain_barrel", "priority": 99, "why": "rain is free water"}, {"bp": "castle", "priority": 5, "why": "x"}]})
+	var added: Array = agent.ideas.slice(before)
+	check("a reflection adds only known blueprints as ideas", added.size() == 1 and added[0].bp == "rain_barrel" and float(added[0].priority) == 30.0, str(added))
+	agent._on_reflected({"ideas": [{"bp": "rain_barrel", "priority": 10, "why": "again"}]})
+	check("a reflection never duplicates an idea", agent.ideas.size() == before + 1)
+	check("dreams and insights from the model become memories", agent.journal.recent.any(func(m): return str(m.text) == "I dreamt of rain.") and agent.journal.recent.any(func(m): return str(m.text) == "Rain fills the ponds."))
+	await _free_world(w)
 
 
 func _free_tile(w: World, around: Vector2i, min_d: float) -> Vector2i:
