@@ -22,6 +22,9 @@ const ALL := {
 	"basket": {"name": "basket", "kind": "tool", "cost": {"wood": 3}, "work": 4.0},
 	"path": {"name": "path", "kind": "path", "cost": {"stone": 2}, "work": 6.0},
 	"bridge": {"name": "bridge", "kind": "bridge", "cost": {"wood": 3, "stone": 1}, "work": 8.0},
+	# Water infrastructure, chosen by the planner when water is scarce or far.
+	"canteen": {"name": "canteen", "kind": "tool", "cost": {"wood": 2}, "work": 4.0},
+	"rain_barrel": {"name": "rain barrel", "kind": "structure", "cost": {"wood": 4, "stone": 1}, "size": [1, 1], "work": 6.0, "near": "home", "result": "rain_barrel", "sprite": "barrel"},
 }
 
 ## Seconds of work one "build" action contributes once materials are in.

@@ -92,6 +92,41 @@ class CognitionTests(unittest.TestCase):
             self.brain.observe(self.obs(request_id='a1', needs=dict(hunger=10,thirst=10,energy=50,curiosity=10,ambition=150)))
         with self.assertRaises(ValueError):
             self.brain.observe(self.obs(request_id='a2', needs=dict(hunger=10,thirst=10,energy=50,curiosity=10,ambition=True)))
+    def test_goal_bonus_guides_but_is_bounded(self):
+        # The executive's bonus can tip a close choice, but is capped and cannot beat a critical drive.
+        base = dict(needs=dict(hunger=30,thirst=30,energy=80,curiosity=40), candidates=[dict(action='explore',target='9,9',distance=3),dict(action='fill',target='pond',distance=4)])
+        self.assertEqual(self.brain.observe(self.obs(request_id='g0', **base))['action'], 'explore')
+        base['candidates'][1]['goal_bonus'] = 26
+        self.assertEqual(self.brain.observe(self.obs(request_id='g1', **base))['action'], 'fill')
+        thirsty = dict(needs=dict(hunger=10,thirst=92,energy=80,curiosity=10), candidates=[dict(action='drink',target='pond',distance=6),dict(action='gather',target='tree',distance=1,goal_bonus=1e9)])
+        self.assertEqual(self.brain.observe(self.obs(request_id='g2', **thirsty))['action'], 'drink')
+    def test_risk_tolerance_scales_risk(self):
+        from cognition import risk_scale
+        self.assertAlmostEqual(risk_scale(None), 1.0); self.assertAlmostEqual(risk_scale({'risk_tolerance': 0.5}), 1.0)
+        self.assertLess(risk_scale({'risk_tolerance': 0.9}), risk_scale({'risk_tolerance': 0.1}))
+        self.assertAlmostEqual(risk_scale({'risk_tolerance': 'x'}), 1.0)
+        # A long survey that may leave thirst critical far from water: a cautious mind refuses it, a bold one takes it.
+        needs = dict(hunger=20, thirst=40, energy=80, curiosity=100)
+        cands = [dict(action='explore',target='40,0',distance=4,x=40,y=0,duration=25,effects=dict(curiosity=-18)), dict(action='drink',target='pond',distance=20,x=0,y=0,duration=11,effects=dict(thirst=-60))]
+        self.assertEqual(deliberate(needs, cands, {}, traits={'risk_tolerance': 0.1})[0]['target'], 'pond')
+        self.assertEqual(deliberate(needs, cands, {}, traits={'risk_tolerance': 1.0})[0]['target'], '40,0')
+    def test_executive_snapshot_and_traits_persist(self):
+        ex = dict(goal=dict(key='water_reliable', level='medium', label='Establish reliable access to water'), plan=['craft_canteen','fill_canteen'], alerts=[])
+        r = self.brain.observe(self.obs(request_id='x1', decision_id='echo-01-d7', traits=dict(curiosity=0.6, risk_tolerance=0.45), executive=ex))
+        self.assertEqual(r['decision_id'], 'echo-01-d7')
+        m = Brain(self.db).memory('echo-01')
+        self.assertEqual(m['counts']['executive'], 1); self.assertEqual(m['executive']['plan'], ['craft_canteen','fill_canteen'])
+        self.assertEqual(m['executive']['traits']['risk_tolerance'], 0.45); self.assertEqual(m['goal_history'][0]['goal'], 'Establish reliable access to water')
+        for bad in (dict(curiosity=2), dict(curiosity=True), dict(curiosity=float('nan')), 'brave'):
+            with self.assertRaises(ValueError): self.brain.observe(self.obs(request_id='bad-'+str(bad)[:5], traits=bad))
+        with self.assertRaises(ValueError): self.brain.observe(self.obs(request_id='bad-ex', executive=['x']))
+    def test_old_clients_still_work(self):
+        # v0.2 payloads carry no traits, executive or decision id.
+        r = self.brain.observe(self.obs(request_id='old')); self.assertEqual(r['action'], 'drink'); self.assertEqual(r['decision_id'], '')
+        self.assertIsNone(self.brain.memory('echo-01')['executive'])
+    def test_fill_is_a_known_action(self):
+        r = self.brain.observe(self.obs(request_id='f1', needs=dict(hunger=0,thirst=0,energy=100,curiosity=0), candidates=[dict(action='fill',target='pond',distance=1,goal_bonus=30)]))
+        self.assertEqual((r['action'], r['goal']), ('fill', 'Carry water'))
     def test_invalid_needs(self):
         with self.assertRaises(ValueError): self.brain.observe(self.obs(needs=dict(hunger=101,thirst=0,energy=0,curiosity=0)))
 

@@ -1,5 +1,12 @@
 # ECHO v0.2 architecture
 
+> **v0.3 (adaptive cognition)** adds an executive layer, a GOAP planner,
+> resource forecasting, personality traits, finite rain-fed water, and
+> deadlock prevention on top of everything below. The root-cause analysis
+> of the hunger/thirst livelock and the full design are in
+> [`COGNITION.md`](COGNITION.md). The sections below describe v0.2 and stay
+> valid unless COGNITION.md says otherwise.
+
 ## What changed from v0.1
 
 v0.1 was a single `world.gd` (about 300 lines) that drew everything with
@@ -21,8 +28,10 @@ godot/
   scripts/navigation/  nav_grid.gd (AStarGrid2D, ref-counted obstacles, smoothing)
   scripts/character/   echo_agent.gd, needs.gd
   scripts/cognition/   cognition_client.gd (HTTP + validation), local_policy.gd, deliberation.gd,
-                       dreamer.gd, memory_journal.gd
-  scripts/construction/ blueprints.gd (data), construction_site.gd, campfire.gd, storage_cache.gd
+                       dreamer.gd, memory_journal.gd,
+                       executive.gd, planner.gd, forecast.gd, traits.gd   (v0.3)
+  scripts/construction/ blueprints.gd (data), construction_site.gd, campfire.gd, storage_cache.gd,
+                       rain_barrel.gd (v0.3)
   scripts/ui/          observatory.gd, debug_overlay.gd, observer_camera.gd, observer_tools.gd
   tests/               test_runner.tscn/.gd (headless scenario suite)
 server/cognition.py    Python policy + SQLite
@@ -148,6 +157,14 @@ The first long survival runs failed, and the fixes changed behaviour:
    learning.
 5. Gathering dominated idle time (30 times in 5 minutes). **Fix:** lower gather
    urgency (`curiosity × 0.15 + 4`).
+6. (v0.3) The interrupt from fix 4 abandoned drinking for hunger and eating
+   for thirst. With both at or above 88, nothing could complete and a
+   130-day save sat in 34,650 abandon loops. **Fix:** the executive
+   arbitrates, so an action that relieves any critical need is never
+   abandoned, and repeated interrupts suspend interrupting.
+7. (v0.3) The per-kind cap from fix 3 counted inspect-only dead bushes, so
+   once the five nearest bushes were spent no live bush was offered and ECHO
+   stopped eating. **Fix:** inspect-only beliefs have their own quota.
 
 ## Outstanding issues
 
@@ -182,6 +199,13 @@ The first long survival runs failed, and the fixes changed behaviour:
   exists" path is implemented but only reachable through code.
 * The service has no authentication or TLS and no database retention policy,
   as in v0.1.
+* (v0.3) Pond levels are not drawn on the terrain. The observatory and
+  inspector show them.
+* (v0.3) Temperature, comfort, safety, wells, irrigation and seasons have no
+  world mechanics yet (see COGNITION.md §9).
+* (v0.3) The executive lives in Godot only. Python stores its snapshots but
+  does not plan. A language-model planner would plug in by proposing goal
+  formulations that the GOAP planner then verifies.
 * `Engine.time_scale` drives simulation speed, which also scales HTTP timeouts
   (2 s at 1× is 0.25 s at 8×). Localhost replies take milliseconds, so this
   hasn't caused failures, but a remote brain would need unscaled timers.

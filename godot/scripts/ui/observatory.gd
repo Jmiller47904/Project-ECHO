@@ -13,7 +13,8 @@ const C_MUTED := Color("7f9c97")
 const C_ACCENT := Color("7fe0c4")
 const C_WARN := Color("f2c66d")
 const C_BAD := Color("ef7a66")
-const NEED_COLORS := {"hunger": Color("f29e6d"), "thirst": Color("63c7e6"), "energy": Color("b9e07f"), "curiosity": Color("c9a2f2"), "ambition": Color("f2d36d")}
+const NEED_COLORS := {"hunger": Color("f29e6d"), "thirst": Color("63c7e6"), "energy": Color("b9e07f"), "curiosity": Color("c9a2f2"), "ambition": Color("f2d36d"), "health": Color("e07f9b")}
+const STATUS_COLORS := {"secure": "#7fe0c4", "watch": "#b8cfca", "far": "#f2c66d", "short": "#f2c66d", "critical": "#ef7a66", "none": "#ef7a66"}
 const SPEEDS := [0.5, 1.0, 2.0, 4.0, 8.0]
 const OVERLAY_LABELS := {"perception": "Perception", "path": "Path", "destination": "Destination", "discovered": "Discovered", "explored": "Explored", "collision": "Collision"}
 const TOOL_LABELS := {"inspect": "Inspect  Q", "berry_bush": "Berry bush  B", "tree": "Tree  T", "rock": "Rock  R", "water": "Pond  P"}
@@ -28,6 +29,7 @@ var _bars: Dictionary = {}
 var _bar_values: Dictionary = {}
 var _memories: RichTextLabel
 var _thoughts: RichTextLabel
+var _executive: RichTextLabel
 var _inspector: PanelContainer
 var _inspector_text: RichTextLabel
 var _pause_btn: Button
@@ -194,6 +196,22 @@ func _build() -> void:
 	_thoughts.add_theme_font_size_override("normal_font_size", 12)
 	_thoughts.add_theme_color_override("default_color", Color("b8cfca"))
 	s.add_child(_thoughts)
+
+	s = _section(col, "Executive")
+	_kv(s, "Strategy", "strategy")
+	_kv(s, "Plan", "plan")
+	_kv(s, "Water", "fc_water")
+	_kv(s, "Food", "fc_food")
+	_kv(s, "Safeguards", "guards")
+	s.add_child(_label("Goal hierarchy · alerts", 12, C_MUTED))
+	_executive = RichTextLabel.new()
+	_executive.bbcode_enabled = true
+	_executive.fit_content = true
+	_executive.scroll_active = false
+	_executive.add_theme_font_size_override("normal_font_size", 12)
+	_executive.add_theme_color_override("default_color", Color("b8cfca"))
+	s.add_child(_executive)
+	_kv(s, "Traits", "traits")
 
 	s = _section(col, "Knowledge")
 	_kv(s, "Resources", "known")
@@ -384,7 +402,8 @@ func _process(delta: float) -> void:
 	_put("name", a.display_name)
 	_put("id", a.agent_id)
 	_put("time", "%s  ·  %s  ·  %sx%s" % [world.clock_text(), World.format_time(world.elapsed), world.speed, "  ·  PAUSED" if world.is_paused() else ""])
-	_put("inventory", "berries %d · wood %d · stone %d · seeds %d" % [a.inventory.berries, a.inventory.wood, a.inventory.stone, a.inventory.seeds])
+	_put("inventory", "berries %d · wood %d · stone %d · seeds %d%s" % [a.inventory.berries, a.inventory.wood, a.inventory.stone, a.inventory.seeds,
+		(" · water %d/%d" % [a.inventory.water, a.carry_cap("water")]) if a.tools.has("canteen") else ""])
 	for k in Needs.KEYS:
 		var v := float(a.needs.values[k])
 		_bars[k].value = v
@@ -404,6 +423,7 @@ func _process(delta: float) -> void:
 		var c := "#ef7a66" if line.begins_with("Ruled out") else ("#f2c66d" if line.begins_with("Doubted") or line.begins_with("Accepted") else ("#7fe0c4" if line.begins_with("Decided") else "#b8cfca"))
 		tt += "[color=%s]• %s[/color]\n" % [c, line]
 	_thoughts.text = tt.strip_edges() if tt != "" else "—"
+	_show_executive(a)
 	var stage_missing := Progression.next_missing(a.built_counts, a.tools)
 	var spent := a.exhausted_counts()
 	var spent_txt := ", ".join(spent.keys().map(func(k): return "%d %s" % [spent[k], k.replace("berry_bush", "bush").replace("tree", "tree")])) if not spent.is_empty() else ""
@@ -456,6 +476,32 @@ func _process(delta: float) -> void:
 		_put("save", "%s %ds ago · %s" % ["ok" if world.last_save_ok else "FAILED", (Time.get_ticks_msec() - world.last_save_msec) / 1000, world.load_note])
 	var missing := SpriteLibrary.missing_keys()
 	_put("art", "Tiny Swords" if missing.is_empty() else "placeholder for: " + ", ".join(missing))
+
+
+func _show_executive(a: EchoAgent) -> void:
+	var ex := a.executive
+	var g: Dictionary = ex.active
+	_put("strategy", "%s — %s (%s, priority %.0f)" % [str(g.level).capitalize(), g.label, g.why, float(g.priority)] if not g.is_empty() else "no goal beyond the moment")
+	_put("plan", ex.plan_text(ex.plan) + ("  ·  %d formulations weighed" % (ex.plan.get("considered", []) as Array).size() if not ex.plan.is_empty() else ""))
+	for res in ["water", "food"]:
+		var f: Dictionary = ex.forecast.get(res, {})
+		_put("fc_" + res, Forecast.describe(res, f))
+		var l: Label = _labels.get("fc_" + res)
+		if l != null and not f.is_empty():
+			l.add_theme_color_override("font_color", Color(str(STATUS_COLORS.get(str(f.status), "#d7e6e2"))))
+	_put("guards", "%d targets set aside · %d strategies banned · %d loops caught · %d recoveries" % [ex.blacklist.size(), ex.bans.size(), int(ex.stats.loops), int(ex.stats.recoveries)])
+	var t := ""
+	for goal in ex.goals.slice(0, 5):
+		var mark := "▶ " if str(goal.key) == str(g.get("key", "")) and str(goal.level) == str(g.get("level", "")) else "   "
+		var sub := "    ↳ " if str(goal.get("parent", "")) != "" else ""
+		t += "[color=%s]%s%s%s · %s (%.0f)[/color]
+" % ["#7fe0c4" if mark != "   " else "#b8cfca", mark, sub, str(goal.level), goal.label, float(goal.priority)]
+	for al in ex.alerts.slice(0, 2):
+		t += "[color=#f2c66d]⚠ %s  %s[/color]
+" % [World.format_time(float(al.t)), str(al.text)]
+	_executive.text = t.strip_edges() if t != "" else "—"
+	var tr := a.traits
+	_put("traits", " · ".join(Traits.KEYS.map(func(k): return "%s %.2f" % [k.replace("_", " ").replace("self preservation", "self-pres."), tr.v(k)])))
 
 
 func _project_text(a: EchoAgent) -> String:

@@ -23,7 +23,7 @@ const SCENES := {
 	"shelter": preload("res://scenes/buildings/shelter.tscn"),
 }
 ## Structures the agent can build have no scene file; they are plain scripts.
-const BUILT_TYPES := ["site", "campfire", "storage"]
+const BUILT_TYPES := ["site", "campfire", "storage", "rain_barrel"]
 
 
 static func built_script(type: String) -> GDScript:
@@ -31,6 +31,7 @@ static func built_script(type: String) -> GDScript:
 		"site": return ConstructionSite
 		"campfire": return Campfire
 		"storage": return StorageCache
+		"rain_barrel": return RainBarrel
 	return null
 const AGENT_SCENE := preload("res://scenes/characters/echo_agent.tscn")
 const PATH_WEIGHT := 0.8   ## A* cost multiplier on path tiles (paths are faster to walk)
@@ -45,8 +46,19 @@ const NIGHT_TINT := Color(0.3, 0.35, 0.58)
 
 ## Current daylight 0..1, readable by any node (e.g. campfire glow).
 static var light := 1.0
+## Whether it is raining now, readable by any node (ponds, rain barrels).
+static var raining := false
+
+## Weather: time is cut into RAIN_PERIOD windows and each window rains with
+## RAIN_CHANCE, decided by a hash of the seed and the window index. The
+## weather is therefore deterministic, needs no save state, and is not known
+## to the agent in advance: it can only learn how often it rains.
+const RAIN_PERIOD := 150.0
+const RAIN_CHANCE := 0.2
+const RAIN_TINT := Color(0.82, 0.86, 0.95)
 
 signal night_changed(is_night: bool)
+signal weather_changed(is_raining: bool)
 
 ## Set before reloading the scene to restore a snapshot (survives reload).
 static var pending_restore := ""
@@ -69,6 +81,9 @@ var load_note := ""
 var _objects: Dictionary = {}   # id -> Interactable
 var _tint: CanvasModulate
 var _was_night := false
+var _was_raining := false
+var _rain_window := -1
+var _rain_value := false
 var _list: Array[Interactable] = []
 var _dirty := false
 var _save_clock := 0.0
@@ -141,6 +156,12 @@ func _parse_args() -> void:
 
 func _physics_process(delta: float) -> void:
 	elapsed += delta
+	var rain := is_raining()
+	raining = rain
+	if rain != _was_raining:
+		_was_raining = rain
+		log_line("Rain begins to fall" if rain else "The rain stops")
+		weather_changed.emit(rain)
 	for obj in _list:
 		obj.simulate(delta)
 	var night := is_night()
@@ -150,10 +171,24 @@ func _physics_process(delta: float) -> void:
 		night_changed.emit(night)
 	light = light_level()
 	if _tint != null:
-		_tint.color = NIGHT_TINT.lerp(Color.WHITE, light)
+		_tint.color = NIGHT_TINT.lerp(Color.WHITE, light) * (RAIN_TINT if raining else Color.WHITE)
 
 
 # --- clock ---------------------------------------------------------------
+
+func is_raining() -> bool:
+	if layout == null:
+		return false
+	var window := int(floor(elapsed / RAIN_PERIOD))
+	if window != _rain_window:
+		# A seeded generator per window: string hashes of neighbouring windows
+		# are nearly sequential in Godot, so hashing alone would never rain.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(layout.seed_value) ^ (window * 2654435761)
+		_rain_window = window
+		_rain_value = rng.randf() < RAIN_CHANCE
+	return _rain_value
+
 
 func time_of_day() -> float:
 	return fposmod(elapsed / DAY_LENGTH + START_TIME, 1.0)
@@ -193,7 +228,7 @@ func phase_name() -> String:
 
 func clock_text() -> String:
 	var minutes := int(time_of_day() * 24.0 * 60.0)
-	return "Day %d · %02d:%02d %s" % [day_number(), minutes / 60, minutes % 60, phase_name()]
+	return "Day %d · %02d:%02d %s%s" % [day_number(), minutes / 60, minutes % 60, phase_name(), " · rain" if raining else ""]
 
 
 func _process(delta: float) -> void:

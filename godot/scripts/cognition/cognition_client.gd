@@ -36,6 +36,7 @@ var _http: HTTPRequest
 var _mem_http: HTTPRequest
 var _offered: Array = []
 var _needs: Dictionary = {}
+var _traits: Dictionary = {}
 var _request_id := ""
 var _sent_at := 0
 var _sent_ids: Array = []
@@ -66,6 +67,7 @@ func request_decision(agent_id: String, payload: Dictionary, offered: Array, nee
 	_agent_id = agent_id
 	_offered = offered
 	_needs = needs
+	_traits = payload.get("traits", {})
 	_request_id = journal.new_id()
 	if not enabled or Time.get_ticks_msec() < _next_try:
 		_fallback("offline")
@@ -118,9 +120,21 @@ func _mark_offline(why: String) -> void:
 	_next_try = Time.get_ticks_msec() + RETRY_MS
 
 
+## Abandons a pending request and decides locally (the agent's watchdog calls
+## this when a reply is overdue). A late reply is then ignored: its request id
+## no longer matches once the next decision starts, and the agent only accepts
+## a decision while it is still thinking.
+func force_local(why: String) -> void:
+	if _pending:
+		_http.cancel_request()
+		_pending = false
+		_mark_offline(why)
+	_fallback(why)
+
+
 func _fallback(why: String) -> void:
 	decisions_local += 1
-	var pick := LocalPolicy.choose(_offered, _needs, journal.history())
+	var pick := LocalPolicy.choose(_offered, _needs, journal.history(), Deliberation.DEFAULT_RATES, _traits)
 	var reason: String = pick.reason
 	if why != "offline":
 		reason += " (%s)" % why

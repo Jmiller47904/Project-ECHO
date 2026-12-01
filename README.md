@@ -1,4 +1,4 @@
-# Project ECHO — artificial life prototype v0.2.0-dev
+# Project ECHO — artificial life prototype v0.3.0-dev
 
 A local desktop artificial-life experiment. ECHO is an autonomous simulated
 agent living in a persistent woodland habitat. It perceives, remembers, and
@@ -8,8 +8,12 @@ paid API or external Python package is needed.
 > **Milestone status:** the v0.2 simulation, navigation, cognition, observatory
 > and tests are complete and passing, and the Tiny Swords art is integrated
 > (see [`godot/assets/tiny_swords/README.md`](godot/assets/tiny_swords/README.md)).
-> In development on top of it: critical deliberation, dreaming, and
-> construction (structures, tools, paths and bridges).
+> On top of it: critical deliberation, dreaming, construction (structures,
+> tools, paths and bridges) and, in v0.3, **adaptive cognition**: an
+> executive with a goal hierarchy, a GOAP planner, resource forecasting,
+> personality traits, finite rain-fed water and deadlock prevention. See
+> [`docs/COGNITION.md`](docs/COGNITION.md), which starts with the root cause of
+> the v0.2 hunger/thirst livelock.
 
 ## Quick start (Windows)
 
@@ -105,8 +109,28 @@ available, quantity, capacity, actions, region, placed`.
   the action was actually offered. Otherwise the local policy decides. Both
   policies use `urgency × affordance − 1.5 × distance + 9 × experience`.
   Survival drives escalate above 55, a pressing need with no known source
-  offers a **search**, and a critical need (≥ 88) interrupts any activity that
-  doesn't address it.
+  offers a **search**, and a critical need (≥ 88) interrupts any activity
+  that relieves *no* critical need. Drinking is never abandoned because
+  hunger is also critical (that rule livelocked v0.2).
+* **Executive and planning (v0.3):** every decision, ECHO forecasts its water
+  and food from its beliefs. It forms goals from immediate to long-term
+  ("Establish reliable access to water because the pond near home will run
+  out in ~6 min"), plans them with bounded GOAP (make a canteen → fill it;
+  build a rain barrel; plant a berry patch; search unexplored land), and
+  gives the candidates that carry out the plan a bounded bonus. It blacklists
+  targets that fail (until it sees them usable again or the terrain
+  changes), bans strategies that keep failing so it tries another, and
+  catches interrupt thrash, stalls, goal oscillation and pointless idling. A
+  decision that never comes back falls to the local policy after 4 s.
+* **Personality (v0.3):** 11 bounded traits (curiosity, creativity,
+  adaptability, persistence, risk tolerance, resourcefulness, patience,
+  planning, learning, self-preservation, industriousness). Each one changes
+  concrete parameters, and they drift slowly and within bounds through
+  defined experiences.
+* **Water (v0.3):** ponds hold a finite level that seepage and rain refill.
+  Rain comes and goes with the weather. A **canteen** carries 3 drinks and a
+  **rain barrel** collects rain near home. **Health** falls while a need is
+  at its limit and slows ECHO down, but never kills it.
 * **Critical thinking:** after scoring, ECHO examines its four best options in
   depth. It foresees its needs after the trip and the action, judges the risk
   of hunger or thirst going critical before it could get back to water or
@@ -147,7 +171,8 @@ available, quantity, capacity, actions, region, placed`.
   The manual snapshot is `user://echo_snapshot.json`; restoring reloads the
   scene from scratch.
 * **Python / SQLite:** `server/echo.sqlite3` (tables observations, episodes,
-  places, decisions). Episodes now hold both outcomes and perceptual memories,
+  places, decisions, and in v0.3 `executive`, which keeps the goal, plan,
+  forecast and alerts for the last 2,000 decisions per agent). Episodes now hold both outcomes and perceptual memories,
   with a note. Only outcomes shape preferences.
 * **To reset the experiment,** stop both programs and remove both the
   database (including `-wal`/`-shm`) and the Godot user saves (Project > Open
@@ -160,7 +185,8 @@ Invoke-RestMethod http://127.0.0.1:8765/health
 Invoke-RestMethod 'http://127.0.0.1:8765/memory?agent=echo-01' | ConvertTo-Json -Depth 8
 ```
 `/memory` returns places, the 30 most recent episodes (with `kind` and `note`),
-and row `counts`.
+row `counts`, the latest `executive` snapshot (goal, plan, forecast, alerts,
+traits) and a `goal_history` histogram.
 
 ## API contract (backward compatible with v0.1)
 
@@ -177,6 +203,12 @@ craft`. An event has `id, action, target, success` and optionally `kind`
 (`outcome`, `memory`, `interrupted`, `dream`, `insight` or `thought`), `note`,
 `sim_time`, `needs`, `x`, `y`. The response is
 `{request_id, action, target, goal, reason, thoughts, expires_in, ack}`.
+v0.3 adds optional `decision_id`, `traits` (0–1 floats) and `executive`
+(a snapshot dictionary) to the request, a candidate `goal_bonus` (0–40,
+added to urgency) and `goal` (text for the train of thought), the action
+`fill`, an event `code` (failure class) and `decision`, and `decision_id`
+in the response. Risk is scaled by `1.5 − risk_tolerance`, which is 1.0 when
+traits are absent.
 Clients that send none of the new fields get the same behaviour as before:
 missing effects default to the action's standard effect. Godot treats
 `thoughts` as display text (at most 8 strings of 200 characters).
