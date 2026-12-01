@@ -27,7 +27,10 @@ const BASKET_BONUS := 3      ## extra carry capacity per item with a basket
 const MAX_PATH_TILES := 16
 const SETTLE_REGIONS := 3          ## projects start once this many regions are known...
 const SETTLE_EXPLORED := 0.25      ## ...or this much land has been seen
-const CARRY_CAP := {"berries": 3, "wood": 4, "stone": 3, "seeds": 5}
+const CARRY_CAP := {"berries": 3, "wood": 4, "stone": 3, "seeds": 5, "water": 0}
+const CANTEEN_CAP := 3       ## drinks a canteen holds
+const CANTEEN_EFFECT := 0.8  ## a carried drink relieves a little less than a pond
+const THINK_TIMEOUT_MS := 4000   ## real time a decision may take before the local policy takes over
 const NIGHT_SIGHT := 0.6     ## perception radius factor in the dark, away from a fire
 const ITEM_FOR := {"food": "berries", "wood": "wood", "stone": "stone"}
 const MAX_REPATHS := 3
@@ -55,7 +58,7 @@ var world: World
 var needs := Needs.new()
 var journal := MemoryJournal.new()
 var mind: CognitionClient
-var inventory := {"berries": 0, "wood": 0, "stone": 0, "seeds": 0}
+var inventory := {"berries": 0, "wood": 0, "stone": 0, "seeds": 0, "water": 0}
 var stage := 0              ## Progression stage reached (0 = Surviving)
 var tools := {}             ## crafted tools: name -> true
 var project := {}           ## active project (see _start_project)
@@ -63,6 +66,9 @@ var ideas: Array = []       ## [{bp, priority, why, data}] from dreams
 var built_counts := {}      ## blueprint -> how many the agent has finished
 var dreamer := Dreamer.new()
 var thoughts: Array = []    ## last deliberation, for the observatory
+var traits := Traits.new()  ## personality; shapes executive, planner and deliberation
+var executive := Executive.new(traits)
+var decision_id := ""       ## id of the decision behind the current action
 
 ## Spatial memory. known: id -> last perceived metadata plus personal notes
 ## (last_seen, visits, inspected, unreachable_until).
@@ -106,6 +112,7 @@ var _progress_at := 0.0      # sim time the active project last advanced
 var _cap_hit := false
 var _deposited := 0
 var _last_thought := ""
+var _think_started_ms := 0
 
 
 ## Called by the world before the agent enters the tree.
@@ -167,7 +174,7 @@ func nav_cell() -> Vector2i:
 
 func context() -> Dictionary:
 	var t := tile()
-	return {"sim_time": world.elapsed, "needs": needs.snapshot(), "x": t.x, "y": t.y}
+	return {"sim_time": world.elapsed, "needs": needs.snapshot(), "x": t.x, "y": t.y, "decision": decision_id}
 
 
 func remember(note: String, action_name: String = "notice", target: String = "", success: bool = true) -> void:
@@ -184,6 +191,8 @@ func remember_kind(kind: String, note: String, action_name: String = "notice", t
 
 
 func carry_cap(item: String) -> int:
+	if item == "water":
+		return CANTEEN_CAP if tools.has("canteen") else 0
 	return int(CARRY_CAP.get(item, 99)) + (BASKET_BONUS if tools.has("basket") else 0)
 
 
@@ -228,6 +237,7 @@ func _physics_process(delta: float) -> void:
 	if _sense_timer <= 0.0:
 		_sense_timer = 0.25
 		sense()
+		executive.observe_weather(World.raining, 0.25)
 	if state in ["moving", "acting", "resting"]:
 		_check_critical_interrupt()
 	match state:
@@ -235,6 +245,10 @@ func _physics_process(delta: float) -> void:
 			_decide_timer -= delta
 			if _decide_timer <= 0.0:
 				_decide()
+		"thinking":
+			# Asynchronous safety: a decision that never comes back must not freeze the body.
+			if Time.get_ticks_msec() - _think_started_ms > THINK_TIMEOUT_MS:
+				mind.force_local("decision timed out")
 		"moving":
 			_follow(delta)
 		"acting", "resting":
@@ -249,18 +263,17 @@ func _physics_process(delta: float) -> void:
 
 
 ## Abandons the current activity when hunger or thirst becomes critical and
-## the activity does not address it, so a long rest or detour cannot let the
-## agent dehydrate. The abandoned action is recorded as a failed outcome.
+## the activity relieves no critical need, so a long rest or detour cannot let
+## the agent dehydrate. The executive arbitrates: an action that relieves any
+## critical need is never abandoned for another one (the v0.2 rule abandoned
+## drinking for hunger and eating for thirst, which livelocked the agent once
+## both were critical). The abandoned action is logged as "interrupted".
 func _check_critical_interrupt() -> void:
-	var a := str(action.get("action", ""))
-	for pair in [["thirst", "drink"], ["hunger", "eat"]]:
-		if float(needs.values[pair[0]]) < CRITICAL_NEED:
-			continue
-		if a == pair[1] or (a == "search" and action.get("need") == pair[0]):
-			continue
-		_finish(false, "Abandoned %s because %s became critical" % [a, pair[0]], "interrupted")
-		_decide_timer = 0.0
+	var need := executive.should_interrupt(action, needs.values, world.elapsed)
+	if need == "":
 		return
+	_finish(false, "Abandoned %s because %s became critical" % [str(action.get("action", "")), need], "interrupted", "interrupted", {"need": need})
+	_decide_timer = 0.0
 
 
 # --- perception ----------------------------------------------------------
@@ -277,6 +290,7 @@ func sense() -> Array:
 		visible.append(entry)
 		var id: String = obj.object_id
 		var mine: Dictionary = known.get(id, {})
+		var prev: Dictionary = mine.duplicate() if not mine.is_empty() else {}
 		if mine.is_empty():
 			mine = {"visits": 0, "inspected": false, "unreachable_until": -1.0, "last_visit": -1e9}
 			var where := world.layout.region_name(obj.region)
@@ -290,6 +304,7 @@ func sense() -> Array:
 			mine[k] = entry[k]
 		mine["last_seen"] = world.elapsed
 		known[id] = mine
+		executive.on_perceive(id, mine, prev, world.elapsed)
 	return visible
 
 
@@ -333,10 +348,14 @@ func explored_fraction() -> float:
 
 func _decide() -> void:
 	var visible := sense()
+	decision_id = executive.new_decision_id(agent_id)
+	executive.think(self)
 	offered = build_candidates()
 	state = "thinking"
+	_think_started_ms = Time.get_ticks_msec()
 	var t := tile()
 	var payload := {
+		"decision_id": decision_id, "traits": traits.values.duplicate(), "executive": executive.summary(),
 		"needs": needs.snapshot(), "visible": visible, "position": {"x": t.x, "y": t.y},
 		"inventory": inventory.duplicate(), "goal": goal, "tools": tools.keys(),
 		"project": str(project.get("bp", "")), "rates": Deliberation.DEFAULT_RATES,
@@ -367,6 +386,8 @@ func build_candidates() -> Array:
 	var list: Array = [{"action": "rest", "target": "self", "distance": 0, "x": tile().x, "y": tile().y, "affordance": 1.0, "kind": "self"}]
 	if inventory.berries > 0:
 		list.append({"action": "eat", "target": "inventory", "distance": 0, "x": tile().x, "y": tile().y, "affordance": 0.75, "kind": "inventory", "resource": "food"})
+	if int(inventory.water) > 0:
+		list.append({"action": "drink", "target": "canteen", "distance": 0, "x": tile().x, "y": tile().y, "affordance": CANTEEN_EFFECT, "kind": "inventory", "resource": "water"})
 	var start := nav_cell()
 	if start.x < 0:
 		return list
@@ -378,17 +399,21 @@ func build_candidates() -> Array:
 	for id in ids:
 		var belief: Dictionary = known[id]
 		var kind := str(belief.get("kind", ""))
-		if int(per_kind.get(kind, 0)) >= MAX_PER_KIND:
-			continue
 		if float(belief.get("unreachable_until", -1.0)) > world.elapsed:
 			continue
 		var acts := _wanted_actions(belief)
 		if acts.is_empty():
 			continue
+		# Sources that can only be inspected (a spent bush, a dry pond) have their
+		# own quota. In v0.2 they shared the per-kind cap, so once the five nearest
+		# bushes were dead no live bush was ever offered and eating stopped.
+		var quota := kind if acts.any(func(x): return x != "inspect") else kind + ":inspect"
+		if int(per_kind.get(quota, 0)) >= MAX_PER_KIND:
+			continue
 		var obj := world.get_object(id)
 		if obj == null:
 			continue
-		per_kind[kind] = int(per_kind.get(kind, 0)) + 1
+		per_kind[quota] = int(per_kind.get(quota, 0)) + 1
 		var route := route_to(obj, start)
 		if route.is_empty():
 			belief["unreachable_until"] = world.elapsed + 45.0
@@ -415,6 +440,9 @@ func build_candidates() -> Array:
 				c["project"] = Blueprints.display(str(project.bp))
 			list.append(c)
 	list.append_array(_project_candidates(start))
+	# Set aside what has failed recently, before judging whether a need is unmet,
+	# so that a blacklisted pond turns the thirst into a search.
+	list = executive.filter_blocked(list, world.elapsed)
 	# A pressing need with no known way to satisfy it makes exploring a search.
 	var search := _unmet_need(list)
 	for e in _frontier(start):
@@ -425,6 +453,7 @@ func build_candidates() -> Array:
 			s["action"] = "search"
 			s["need"] = search
 			list.append(s)
+	list = executive.annotate(list, self)
 	for c in list:
 		_annotate(c)
 	return list
@@ -447,12 +476,16 @@ func _project_candidates(start: Vector2i) -> Array:
 	var out: Array = []
 	var here := tile()
 	if project.is_empty():
-		# Explore before settling: no new projects until the land is somewhat known.
-		if visited_regions.size() < SETTLE_REGIONS and explored_fraction() < SETTLE_EXPLORED:
-			return out
-		var sorted := ideas.duplicate()
+		# Explore before settling: no new projects until the land is somewhat known,
+		# except ones the executive needs for survival (goal ideas).
+		var settled := visited_regions.size() >= SETTLE_REGIONS or explored_fraction() >= SETTLE_EXPLORED
+		var sorted := ideas.filter(func(i): return settled or i.get("goal", false) == true)
 		sorted.sort_custom(func(a, b): return float(a.priority) > float(b.priority))
-		for idea in sorted.slice(0, 2):
+		var shown := sorted.slice(0, 2)
+		for idea in sorted.slice(2):
+			if idea.get("goal", false) == true:
+				shown.append(idea)
+		for idea in shown:
 			out.append({"action": "plan", "target": "idea:" + str(idea.bp), "distance": 0, "x": here.x, "y": here.y, "affordance": 1.0,
 				"kind": "idea", "priority": float(idea.priority), "project": Blueprints.display(str(idea.bp)), "why": str(idea.get("why", ""))})
 		return out
@@ -482,6 +515,12 @@ func _annotate(c: Dictionary) -> void:
 	c["label"] = _label_for(c)
 	if world.is_night() and str(c.action) in ["rest", "explore", "inspect"]:
 		c["night"] = true
+	# Personality enters deliberation through the affordance both policies honour.
+	match str(c.action):
+		"explore", "inspect", "search":
+			c["affordance"] = snappedf(float(c.affordance) * traits.explore_affordance(), 0.01)
+		"plan", "build", "craft", "tend":
+			c["affordance"] = snappedf(float(c.affordance) * traits.industry_affordance(), 0.01)
 
 
 func _action_duration(c: Dictionary) -> float:
@@ -501,6 +540,7 @@ func _action_duration(c: Dictionary) -> float:
 		"craft": return Blueprints.CRAFT_TIME
 		"plan": return Blueprints.PLAN_TIME
 		"tend": return 2.5
+		"fill": return 2.0
 		"search": return ACTION_TIME.explore
 	return float(ACTION_TIME.get(a, 2.0))
 
@@ -508,7 +548,7 @@ func _action_duration(c: Dictionary) -> float:
 func _expected_effects(c: Dictionary) -> Dictionary:
 	match str(c.action):
 		"eat": return {"hunger": -45.0 * (0.75 if c.target == "inventory" else 1.0)}
-		"drink": return {"thirst": -60.0}
+		"drink": return {"thirst": -60.0 * (CANTEEN_EFFECT if c.target == "canteen" else 1.0)}
 		"rest":
 			var mult := {"shelter": Shelter.REST_MULTIPLIER, "campfire": Campfire.REST_MULTIPLIER}.get(str(c.get("kind", "")), 1.0) as float
 			return {"energy": 36.0 * mult}
@@ -531,7 +571,8 @@ func _label_for(c: Dictionary) -> String:
 	var suffix := (" for the " + str(c.project)) if c.get("plan", false) == true else ""
 	match str(c.action):
 		"eat": return "eat carried berries" if t == "inventory" else "eat at " + noun
-		"drink": return "drink at " + noun
+		"drink": return "drink from the canteen" if t == "canteen" else "drink at " + noun
+		"fill": return "fill the canteen at " + noun
 		"rest":
 			if t == "self" or obj == null:
 				return "rest here"
@@ -588,7 +629,12 @@ func _wanted_actions(belief: Dictionary) -> Array:
 		match a:
 			"eat":
 				if avail: out.append(a)
-			"drink", "rest":
+			"drink":
+				# Water is finite: a pond believed dry is not offered.
+				if avail: out.append(a)
+			"fill":
+				if avail and int(inventory.water) < carry_cap("water"): out.append(a)
+			"rest":
 				out.append(a)
 			"gather":
 				var item := _gather_item(belief)
@@ -693,8 +739,9 @@ func _frontier(start: Vector2i) -> Array:
 		scored.append({"t": t, "s": unseen * 0.6 + new_region + not_stood + randf() * 2.0 - dist * 0.12})
 	scored.sort_custom(func(a, b): return a.s > b.s)
 	var out: Array = []
+	var wanted := traits.frontier_count()
 	for e in scored:
-		if out.size() >= 2:
+		if out.size() >= wanted:
 			break
 		var goal_cell := world.nav.nearest_walkable(world.nav.to_cell(Vector2(e.t * TILE) + Vector2(TILE / 2.0, TILE / 2.0)), 1)
 		if goal_cell.x < 0:
@@ -710,6 +757,7 @@ func _frontier(start: Vector2i) -> Array:
 
 func start_action(c: Dictionary, why: String) -> void:
 	action = c.duplicate()
+	action["decision"] = decision_id
 	reason = why
 	goal = LocalPolicy.goal_for(c)
 	_target = null
@@ -724,6 +772,9 @@ func start_action(c: Dictionary, why: String) -> void:
 	if target == "inventory":
 		_begin_timed("acting", ACTION_TIME.eat)
 		return
+	if target == "canteen":
+		_begin_timed("acting", ACTION_TIME.drink)
+		return
 	if target.begins_with("idea:"):
 		_begin_timed("acting", Blueprints.PLAN_TIME)
 		return
@@ -734,14 +785,14 @@ func start_action(c: Dictionary, why: String) -> void:
 	if target.begins_with("project:"):
 		var w: Array = project.get("work", [])
 		if w.size() != 2:
-			_finish(false, "Lost track of where to work on the %s" % Blueprints.display(target.trim_prefix("project:")))
+			_finish(false, "Lost track of where to work on the %s" % Blueprints.display(target.trim_prefix("project:")), "outcome", "precondition")
 			return
 		_dest_cell = world.nav.nearest_walkable(world.nav.to_cell(Vector2(Vector2i(int(w[0]), int(w[1])) * TILE) + Vector2(TILE / 2.0, TILE / 2.0)), 2)
 		var pcells: Array[Vector2i] = []
 		if _dest_cell.x >= 0:
 			pcells = world.nav.cell_path(start, _dest_cell)
 		if pcells.is_empty():
-			_finish(false, "Could not reach the place to build the %s" % Blueprints.display(target.trim_prefix("project:")))
+			_finish(false, "Could not reach the place to build the %s" % Blueprints.display(target.trim_prefix("project:")), "outcome", "unreachable")
 			return
 		_route_tiles = NavGrid.path_length(pcells) / TILE
 		_set_path(pcells)
@@ -754,20 +805,20 @@ func start_action(c: Dictionary, why: String) -> void:
 		if _dest_cell.x >= 0:
 			cells = world.nav.cell_path(start, _dest_cell)
 		if cells.is_empty():
-			_finish(false, "Could not find a way to the unexplored spot at %s" % target)
+			_finish(false, "Could not find a way to the unexplored spot at %s" % target, "outcome", "unreachable")
 			return
 		_set_path(cells)
 		return
 	var obj := world.get_object(target)
 	if obj == null:
 		known.erase(target)
-		_finish(false, "Went looking for a remembered place that no longer exists")
+		_finish(false, "Went looking for a remembered place that no longer exists", "outcome", "vanished")
 		return
 	_target = obj
 	var route := route_to(obj, start)
 	if route.is_empty():
 		_mark_unreachable(target)
-		_finish(false, "Attempted to reach an inaccessible %s" % obj.label)
+		_finish(false, "Attempted to reach an inaccessible %s" % obj.label, "outcome", "unreachable")
 		return
 	var cells: Array[Vector2i] = route.cells
 	_dest_cell = cells[cells.size() - 1]
@@ -831,7 +882,7 @@ func _follow(delta: float) -> void:
 		wp_index += 1
 		return
 	# Never overshoot a waypoint, but always move through physics.
-	var spd := SPEED * (PATH_SPEED if world.layout.is_path(tile()) else 1.0)
+	var spd := SPEED * (PATH_SPEED if world.layout.is_path(tile()) else 1.0) * needs.vitality()
 	velocity = to.limit_length(spd * delta) / maxf(delta, 0.0001)
 	if absf(to.x) > 2.0:
 		_facing = signf(to.x)
@@ -856,7 +907,7 @@ func _recover(why: String) -> void:
 		var what: String = _target.label if _target != null else "destination"
 		if _target != null:
 			_mark_unreachable(_target.object_id)
-		_finish(false, "Got stuck trying to reach a %s and gave up (%s)" % [what, why])
+		_finish(false, "Got stuck trying to reach a %s and gave up (%s)" % [what, why], "outcome", "stuck")
 		return
 	var start := nav_cell()
 	var cells: Array[Vector2i] = []
@@ -869,7 +920,7 @@ func _recover(why: String) -> void:
 	if cells.is_empty():
 		if _target != null:
 			_mark_unreachable(_target.object_id)
-		_finish(false, "Attempted to reach an inaccessible %s" % (_target.label if _target != null else "spot"))
+		_finish(false, "Attempted to reach an inaccessible %s" % (_target.label if _target != null else "spot"), "outcome", "unreachable")
 		return
 	_set_path(cells)
 
@@ -887,7 +938,7 @@ func _arrive() -> void:
 		_begin_timed("acting", Blueprints.BUILD_TIME)
 		return
 	if _target == null or not is_instance_valid(_target):
-		_finish(false, "The target vanished before I arrived")
+		_finish(false, "The target vanished before I arrived", "outcome", "vanished")
 		return
 	_facing = signf(_target.center().x - global_position.x) if absf(_target.center().x - global_position.x) > 4 else _facing
 	var id := _target.object_id
@@ -898,7 +949,7 @@ func _arrive() -> void:
 	belief["last_visit"] = world.elapsed
 	if not _target.can_perform(action.action, self):
 		sense()
-		_finish(false, "Found the %s unable to provide %s (depleted)" % [_target.label, action.action])
+		_finish(false, "Found the %s unable to provide %s (depleted)" % [_target.label, action.action], "outcome", "depleted")
 		return
 	if action.action == "rest":
 		if _target is Shelter:
@@ -931,7 +982,15 @@ func _complete() -> void:
 			needs.satisfy("eat", 0.75)
 			_finish(true, "Ate carried berries")
 		else:
-			_finish(false, "Reached for berries but had none")
+			_finish(false, "Reached for berries but had none", "outcome", "precondition")
+		return
+	if target == "canteen":
+		if int(inventory.water) > 0:
+			inventory.water -= 1
+			needs.satisfy("drink", CANTEEN_EFFECT)
+			_finish(true, "Drank from the canteen (%d left)" % inventory.water)
+		else:
+			_finish(false, "Lifted the canteen but it was empty", "outcome", "precondition")
 		return
 	if a == "explore" or a == "search":
 		needs.satisfy("explore")
@@ -944,16 +1003,16 @@ func _complete() -> void:
 		var r := _start_project(target.trim_prefix("idea:"))
 		if r.ok:
 			needs.satisfy("plan")
-		_finish(r.ok, r.note)
+		_finish(r.ok, r.note, "outcome", "" if r.ok else "precondition")
 		return
 	if target.begins_with("project:"):
 		var r2 := _work_direct_project()
 		if r2.ok:
 			needs.satisfy("build")
-		_finish(r2.ok, r2.note)
+		_finish(r2.ok, r2.note, "outcome", "" if r2.ok else "no_materials")
 		return
 	if _target == null or not is_instance_valid(_target):
-		_finish(false, "The target vanished")
+		_finish(false, "The target vanished", "outcome", "vanished")
 		return
 	var stored_before := 0
 	for k in ["wood", "stone"]:
@@ -967,6 +1026,9 @@ func _complete() -> void:
 		match a:
 			"eat", "drink", "rest", "inspect":
 				needs.satisfy(a, effect)
+			"fill":
+				var w := int((result.get("yield", {}) as Dictionary).get("water", 0))
+				inventory.water = mini(carry_cap("water"), int(inventory.water) + w)
 			"gather":
 				needs.satisfy("gather")
 				var y: Dictionary = result.get("yield", {})
@@ -1001,7 +1063,7 @@ func _complete() -> void:
 				_finish(true, str(result.get("note", "")))
 				_complete_structure(site)
 				return
-	_finish(ok, str(result.get("note", "")))
+	_finish(ok, str(result.get("note", "")), "outcome", "" if ok else str(result.get("code", "precondition")))
 
 
 # --- projects ------------------------------------------------------------
@@ -1086,6 +1148,7 @@ func _work_direct_project() -> Dictionary:
 		inventory[k] = int(inventory[k]) - int(bp.cost[k])
 	built_counts[bp_id] = int(built_counts.get(bp_id, 0)) + 1
 	project = {}
+	executive.note_project_done(self, bp_id)
 	dreamer.note_salient(note)
 	needs.satisfy("achieve")
 	call_deferred("_check_stage")
@@ -1100,6 +1163,7 @@ func _complete_structure(site: ConstructionSite) -> void:
 		_learn(obj)
 	built_counts[bp_id] = int(built_counts.get(bp_id, 0)) + 1
 	project = {}
+	executive.note_project_done(self, bp_id)
 	needs.satisfy("achieve")
 	call_deferred("_check_stage")
 	var note := ("Planted %s" if bp_id in ["sapling", "berry_patch"] else "Finished building %s") % Blueprints.article(bp_id)
@@ -1220,10 +1284,23 @@ func _maybe_dream(deep: bool) -> void:
 
 
 ## kind "interrupted" is logged but excluded from experience-based preference.
-func _finish(success: bool, note: String, kind: String = "outcome") -> void:
+## code classifies a failure for the executive: depleted, unreachable, stuck,
+## vanished, precondition, no_materials, interrupted (default "failed").
+func _finish(success: bool, note: String, kind: String = "outcome", code: String = "", extra: Dictionary = {}) -> void:
 	var a := str(action.get("action", "none"))
 	var target := str(action.get("target", ""))
-	journal.record(kind, a, target, success, note if note != "" else ("Completed " if success else "Failed ") + a, context())
+	if code == "":
+		code = "ok" if success else "failed"
+	var ctx := context()
+	ctx["decision"] = str(action.get("decision", decision_id))
+	var ev := journal.record(kind, a, target, success, note if note != "" else ("Completed " if success else "Failed ") + a, ctx)
+	ev["code"] = code
+	if success and a in ["drink", "eat"]:
+		executive.note_consumption("water" if a == "drink" else "food", world.elapsed)
+	executive.on_outcome(self, {"decision": ctx.decision, "action": a, "target": target, "success": success, "code": code, "note": note,
+		"label": str(action.get("label", "")), "step": str(action.get("step", "")), "goal_need": str(action.get("goal_need", "")),
+		"need": str(extra.get("need", "")), "tile": tile(), "route": _route_tiles, "kind": str(action.get("kind", "")),
+		"resource": str(action.get("resource", ""))})
 	world.log_line(("✓ " if success else "✗ ") + note)
 	if kind == "outcome":
 		dreamer.note_outcome({"action": a, "target": target, "success": success, "label": str(action.get("label", "")),
@@ -1323,6 +1400,7 @@ func to_save() -> Dictionary:
 		"journal": journal.to_save(), "goal": goal,
 		"tools": tools.keys(), "project": project, "ideas": ideas, "built_counts": built_counts,
 		"dreamer": dreamer.to_save(), "progress_at": _progress_at, "stage": stage,
+		"traits": traits.to_save(), "executive": executive.to_save(),
 	}
 
 
@@ -1360,6 +1438,8 @@ func apply_save(d: Dictionary) -> void:
 	var bc: Variant = d.get("built_counts", {})
 	built_counts = bc if bc is Dictionary else {}
 	dreamer.apply_save(d.get("dreamer", {}))
+	traits.apply_save(d.get("traits", {}))
+	executive.apply_save(d.get("executive", {}))
 	_progress_at = float(d.get("progress_at", 0.0))
 	stage = clampi(int(d.get("stage", 0)), 0, Progression.STAGES.size() - 1)
 	var p: Variant = d.get("pos", null)

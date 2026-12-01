@@ -87,6 +87,13 @@ static func sprite(key: String) -> Image:
 			_disc(img, Vector2(24, 34), 9, Color("e8742f"))
 			_disc(img, Vector2(24, 30), 6, Color("f7c04a"))
 			return img
+		"barrel":
+			var img := _img(48, 56)
+			img.fill_rect(Rect2i(10, 14, 28, 38), Color("7a4f32"))
+			for y in [18, 32, 46]:
+				img.fill_rect(Rect2i(9, y, 30, 3), Color("4c3a2c"))
+			img.fill_rect(Rect2i(12, 12, 24, 4), Color("5aa7d6"))
+			return img
 		"storage":
 			var img := _img(64, 64)
 			for i in 3:

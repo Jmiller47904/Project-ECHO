@@ -11,7 +11,10 @@ extends RefCounted
 ##       * risk: would hunger or thirst pass CRITICAL before the agent could
 ##         get back to the nearest known source once this option is done?
 ##       * doubt: targets that failed before are trusted less.
-##  3. Pick the best examined option and explain it as a chain of thoughts.
+##     Risk is scaled by the character's risk tolerance (traits.risk_tolerance,
+##     factor 1.5 - rt, so 1.0 at the neutral 0.5).
+##  3. Pick the best examined option and explain it as a chain of thoughts,
+##     including the executive goal it serves (goal_bonus / goal).
 
 const CRITICAL := 88.0
 const SHORTLIST := 4
@@ -58,7 +61,12 @@ static func label(c: Dictionary) -> String:
 
 
 ## Returns {candidate, thoughts: Array[String], reason}.
-static func deliberate(offered: Array, raw_needs: Dictionary, history: Dictionary, rates: Dictionary = DEFAULT_RATES) -> Dictionary:
+static func risk_scale(traits: Dictionary) -> float:
+	return 1.5 - clampf(float(traits.get("risk_tolerance", 0.5)), 0.0, 1.0)
+
+
+static func deliberate(offered: Array, raw_needs: Dictionary, history: Dictionary, rates: Dictionary = DEFAULT_RATES, traits: Dictionary = {}) -> Dictionary:
+	var rs := risk_scale(traits)
 	var needs := {}
 	for k in KEYS:
 		needs[k] = clampf(float(raw_needs.get(k, 0.0)), 0.0, 100.0)
@@ -101,6 +109,7 @@ static func deliberate(offered: Array, raw_needs: Dictionary, history: Dictionar
 		if proj.energy < 10.0 and eff.energy <= 0.0:
 			risk += 25.0
 			notes.append("I would be exhausted by the end")
+		risk *= rs
 		examined.append({"c": c, "base": r.s, "gain": gain, "risk": risk, "notes": notes, "rel": rel, "proj": proj, "t": t, "total": r.s + FORESIGHT * gain - risk})
 	var best: Dictionary = examined[0]
 	for e in examined.slice(1):
@@ -122,8 +131,10 @@ static func deliberate(offered: Array, raw_needs: Dictionary, history: Dictionar
 	if chosen.get("plan", false) == true or chosen.action in ["plan", "build", "craft", "tend"]:
 		var pn := str(chosen.get("project", ""))
 		thoughts.append("This serves my project" + (": " + pn if pn != "" else ""))
+	if float(chosen.get("goal_bonus", 0.0)) > 0.0 and str(chosen.get("goal", "")) != "":
+		thoughts.append("This advances my goal: " + str(chosen.goal).substr(0, 80))
 	thoughts.append("Decided to %s" % label(chosen))
-	var reason := "%s priority %.0f x%s; distance %s; experience %+.1f; foresight %+.1f; risk -%.0f" % [
+	var reason := "%s priority %.0f x%s; distance %s; experience %+.1f; foresight %+.1f; risk -%.0f; goal +%.0f" % [
 		chosen.action, LocalPolicy.candidate_urgency(chosen, needs), str(snappedf(float(chosen.get("affordance", 1.0)), 0.01)),
-		chosen.distance, 9.0 * float(history.get(chosen.target, 0.0)), FORESIGHT * best.gain, best.risk]
+		chosen.distance, 9.0 * float(history.get(chosen.target, 0.0)), FORESIGHT * best.gain, best.risk, clampf(float(chosen.get("goal_bonus", 0.0)), 0.0, LocalPolicy.MAX_GOAL_BONUS)]
 	return {"candidate": chosen, "thoughts": thoughts.slice(0, 8), "reason": reason}

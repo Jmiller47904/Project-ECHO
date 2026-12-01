@@ -1,27 +1,33 @@
-﻿Project ECHO test transcript - 2026-11-28 00:21
+﻿Project ECHO test transcript - 2026-12-01 11:19
 Godot: 4.7.2.stable.official.ed1daf0bf
 Python: Python 3.14.3
 
 == 1. Python unit tests ==
   test_affordance_prefers_shelter (test_cognition.CognitionTests.test_affordance_prefers_shelter) ... ok
   test_agent_isolation (test_cognition.CognitionTests.test_agent_isolation) ... ok
+  test_ambition_is_optional_but_validated (test_cognition.CognitionTests.test_ambition_is_optional_but_validated) ... ok
   test_bad_affordance_is_neutralised (test_cognition.CognitionTests.test_bad_affordance_is_neutralised) ... ok
   test_critical_thirst_beats_nearby_curiosity (test_cognition.CognitionTests.test_critical_thirst_beats_nearby_curiosity) ... ok
+  test_executive_snapshot_and_traits_persist (test_cognition.CognitionTests.test_executive_snapshot_and_traits_persist) ... ok
   test_experience_changes_choice (test_cognition.CognitionTests.test_experience_changes_choice) ... ok
+  test_fill_is_a_known_action (test_cognition.CognitionTests.test_fill_is_a_known_action) ... ok
+  test_goal_bonus_guides_but_is_bounded (test_cognition.CognitionTests.test_goal_bonus_guides_but_is_bounded) ... ok
   test_hostile_candidate_fields_are_neutralised (test_cognition.CognitionTests.test_hostile_candidate_fields_are_neutralised) ... ok
   ok
   test_inspect_and_gather_actions (test_cognition.CognitionTests.test_inspect_and_gather_actions) ... ok
   test_invalid_needs (test_cognition.CognitionTests.test_invalid_needs) ... ok
   test_memories_do_not_bias_preference (test_cognition.CognitionTests.test_memories_do_not_bias_preference) ... ok
   test_memory_counts_and_notes (test_cognition.CognitionTests.test_memory_counts_and_notes) ... ok
+  test_old_clients_still_work (test_cognition.CognitionTests.test_old_clients_still_work) ... ok
   test_persistence_and_idempotency (test_cognition.CognitionTests.test_persistence_and_idempotency) ... ok
   test_projects_wait_for_survival (test_cognition.CognitionTests.test_projects_wait_for_survival) ... ok
   test_response_carries_bounded_thoughts (test_cognition.CognitionTests.test_response_carries_bounded_thoughts) ... ok
+  test_risk_tolerance_scales_risk (test_cognition.CognitionTests.test_risk_tolerance_scales_risk) ... ok
   test_search_driven_by_unmet_need (test_cognition.CognitionTests.test_search_driven_by_unmet_need) ... ok
   test_shared_deliberation_cases (test_cognition.CognitionTests.test_shared_deliberation_cases) ... ok
   test_thirst_priority (test_cognition.CognitionTests.test_thirst_priority) ... ok
   ----------------------------------------------------------------------
-  Ran 17 tests in 0.974s
+  Ran 23 tests in 0.966s
   OK
 
 == 2. Godot scenario tests, offline, 60 sim-minute survival ==
@@ -44,16 +50,16 @@ Python: Python 3.14.3
   PASS  distant placed object stays unknown
   PASS  observer can introduce a pond on valid land
   PASS  pond placement over existing water is rejected
-  PASS  local policy eats when hungry and drink is gated  — Local policy: eat priority 118 x1.0; distance 2; experience +0.0; foresight +21.4; risk -0
+  PASS  local policy eats when hungry and drink is gated  — Local policy: eat priority 118 x1.0; distance 2; experience +0.0; foresight +21.4; risk -0; goal +0
   PASS  local policy learns from failed outcomes
   PASS  unoffered Python action is rejected and falls back locally
   PASS  offered Python action is accepted
   PASS  response with wrong request id is rejected
   PASS  world save writes atomically
   PASS  needs persist
-  PASS  spatial memory persists  — 18 known
+  PASS  spatial memory persists  — 21 known
   PASS  position persists
-  PASS  unsent events persist  — 32 queued
+  PASS  unsent events persist  — 39 queued
   PASS  resource state persists by id
   PASS  observer-placed objects persist
   PASS  elapsed time persists
@@ -67,6 +73,9 @@ Python: Python 3.14.3
   PASS  deliberation: sleeps at night instead of wandering in the dark  — chose self; Weighed rest self (55); explore 6,6 (13) | Foresaw: after rest self (~6s) hunger 25, thirst 26, energy 100 | Decided to rest self
   PASS  deliberation: ambition favours making something over wandering  — chose idea:sapling; Weighed plan idea:sapling (59); explore 6,6 (27); rest self (20) | Foresaw: after plan idea:sapling (~2s) hunger 21, thirst 22, energy 79 | This serves my project: sapling | Decided to plan idea:sapling
   PASS  deliberation: tends planted food that needs it  — chose patch; Weighed tend patch (33); inspect rock (31); rest self (20) | Foresaw: after tend patch (~3s) hunger 23, thirst 24, energy 79 | This serves my project | Decided to tend patch
+  PASS  deliberation: drinks first when hunger and thirst are both critical  — chose pond; Weighed drink pond (160); eat bush (132); rest self (100) | Ruled out eat bush: thirst would reach 100 before I could get back to water, I would be exhausted by the end | Ruled out rest self: thirst would reach 100 before I could get back to water, hunger would reach 100 before I could get back to food | Foresaw: after drink pond (~5s) hunger 100, thirst 40, energy 0 | Accepted the risk: hunger would reach 100 before I could get back to food, I would be exhausted by the end (no safer option) | Decided to drink pond
+  PASS  deliberation: a goal bonus tips a close choice toward the plan step  — chose pond; Weighed fill the canteen at the pond (30); explore 9,9 (27); rest self (20) | Foresaw: after fill the canteen at the pond (~4s) hunger 33, thirst 34, energy 79 | This advances my goal: Establish reliable access to water | Decided to fill the canteen at the pond
+  PASS  deliberation: without the goal the same choice explores  — chose 9,9; Weighed explore 9,9 (27); rest self (20); fill the canteen at the pond (4) | Foresaw: after explore 9,9 (~2s) hunger 32, thirst 32, energy 79 | Decided to explore 9,9
   PASS  thoughts from Python are sanitised  — 8
   PASS  no dream without new experience
   PASS  dreams when rested after enough experience
@@ -77,7 +86,7 @@ Python: Python 3.14.3
   PASS  a stalled project is doubted and abandoned  — Gave up on the campfire: it has not progressed in a long time
   PASS  dream state persists
   PASS  no projects are planned before the land is known
-  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0, "ambition": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
+  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.02, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0, "ambition": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
   PASS  candidates carry duration, effects and a label
   PASS  planning places a construction site near home  — { "bp": "campfire", "started": 0.0, "why": "I keep resting on bare grass", "site": "built/site-campfire-001" }
   PASS  the site blocks its footprint
@@ -135,25 +144,105 @@ Python: Python 3.14.3
   PASS  ambition and scarcity dream of renewal  — [{ "bp": "berry_patch", "priority": 28.0, "why": "wild food is running out" }, { "bp": "sapling", "priority": 22.0, "why": "the trees will not last forever" }]
   PASS  dreams notice nature running out  — ["Realised the wild berry bushes are dying out (3 spent for good); I must grow my own food", "Realised the trees I cut do not grow back (2 stumps); I should plant new ones"]
   PASS  scarcity raises the priority of growing food
-    survival: 00:59:59 sim, outcomes { "inspect:true": 73, "rest:true": 202, "drink:true": 108, "eat:true": 90, "gather:true": 61, "plan:true": 15, "build:true": 26, "craft:true": 3, "tend:true": 18, "explore:true": 13 }
-    peaks: hunger 51 thirst 66 min energy 75; explored 0% -> 80%; regions ["spawn_clearing", "wilds", "reed_pond", "whispering_woods", "mirror_pond", "far_grove", "berry_meadow"]
-    animations: ["idle", "walk", "interact", "rest→idle", "drink→interact", "gather_food", "eat→gather_food", "gather_wood", "idle_wood", "walk_wood", "gather_stone"]
-    cognition: 0 python / 610 local decisions, status 'disabled (offline mode)', 856 events queued
+  PASS  relief for one critical need is never abandoned for the other
+  PASS  an action that relieves no critical need is still interrupted
+  PASS  searching for the critical need is not interrupted
+  PASS  starving and parched at once, the agent drinks and eats  — 5 drinks, 5 meals, 0 relief abandoned; { "hunger": 18.9, "thirst": 13.02, "energy": 99.44, "curiosity": 28.9416666666676, "ambition": 27.9859999999987, "health": 94.7639999999994 }
+  PASS  deadlock fixture loads  — C:/Users/jmill/Downloads/project_echo_v0.1/project_echo/godot/../tests/fixtures/deadlock_save.json
+  PASS  live food is offered even when the nearest bushes are dead  — 55 candidates: ["rest", "gather", "inspect", "gather", "inspect", "gather", "inspect", "gather", "inspect", "gather", "inspect", "drink", "inspect", "gather", "inspect", "inspect", "rest", "inspect", "inspect", "ins
+  PASS  the deadlocked save recovers: drinks and eats again  — 6 drinks, 6 meals in 240 s
+  PASS  the deadlocked save no longer thrashes  — 0 abandoned of 40 outcomes (was 34,650 loops)
+  PASS  needs come back under control after the deadlock  — from { "hunger": 100.0, "thirst": 100.0, "energy": 0.0, "curiosity": 100.0, "ambition": 100.0, "health": 100.0 } to { "hunger": 23.5000000000001, "thirst": 16.8, "energy": 82.1733333333333, "curiosity": 33.7333333333334, "ambition": 13.9360000000016, "health": 100.0 }
+  PASS  a depleted target is set aside at once
+  PASS  seeing it replenished lifts the blacklist
+  [ECHO] ✦ Stopped trying to inspect|r1: it failed 3 times (failed)
+  PASS  repeated generic failure blacklists after the trait threshold  — threshold 3
+  PASS  blacklist entries expire
+  PASS  an unreachable target is set aside
+  PASS  a change in the terrain lets it be tried again
+  PASS  an interrupt loop is detected and interrupting is suspended
+  PASS  after an interrupt the critical need's relief is favoured
+  PASS  a run of failures is detected as a stall
+  PASS  a stall falls back to exploring, not random motion
+  PASS  resting in one place is not mistaken for a deadlock
+  PASS  switching back and forth between goals is caught
+  PASS  decisions have unique ids that link to outcomes  — echo-01-d1 echo-01-d2
+  PASS  executive state persists (blacklist, alerts, stats)
+  PASS  planner: thirsty with known water -> drink  — ["drink_source"]
+  PASS  planner: far pond, full canteen -> drink what I carry  — ["drink_carried"]
+  PASS  planner chains steps: make a canteen, then fill it  — ["craft_canteen", "fill_canteen"] cost 36.4
+  PASS  planning depth bounds the search  — [{ "alt": 0, "ok": false, "cost": 0.0, "steps": [], "reason": "no sequence of known actions reaches it", "expanded": 3 }]
+  PASS  the node budget bounds the search  — [{ "alt": 0, "ok": false, "cost": 0.0, "steps": [], "reason": "node budget exhausted", "expanded": 1 }]
+  PASS  creativity: more formulations are weighed  — ["build_barrel"] vs ["craft_canteen", "fill_canteen"]
+  PASS  a banned strategy yields an alternative plan  — ["explore_water"]
+  PASS  one project at a time: a busy slot blocks another build
+  PASS  no known water and nothing left to explore: no plan is invented
+  PASS  planning is fast enough to run every decision  — 299 us per plan
+  PASS  plan steps map onto offered candidates
+  PASS  forecast: a shrinking pond near home is short  — { "status": "short", "reserve": 10.0, "local": 10.0, "inflow": 0.0, "local_inflow": 0.0, "demand": 1.05, "ttd": 571.0, "ttd_local": 571.0, "nearest": 2.8, "nearest_home": 2.8, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  forecast: observed regrowth makes it sustainable  — { "status": "secure", "reserve": 10.0, "local": 10.0, "inflow": 2.0, "local_inflow": 2.0, "demand": 1.05, "ttd": -1.0, "ttd_local": -1.0, "nearest": 2.8, "nearest_home": 2.8, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  forecast: old sightings carry less confidence  — { "status": "critical", "reserve": 0.4, "local": 0.4, "inflow": 0.0, "local_inflow": 0.0, "demand": 1.05, "ttd": 20.0, "ttd_local": 20.0, "nearest": 2.8, "nearest_home": 2.8, "sources": 1, "available": 1, "carried": 0.0, "confidence": 0.04, "trend": 0.0 }
+  PASS  forecast: plentiful but distant water is 'far'  — { "status": "far", "reserve": 60.0, "local": 0.0, "inflow": 2.0, "local_inflow": 0.0, "demand": 1.05, "ttd": -1.0, "ttd_local": 0.0, "nearest": 30.0, "nearest_home": 30.0, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  forecast: only dead bushes means no food
+  PASS  scarcity is foreseen: a water goal forms before thirst is pressing  — ["find_food", "water_reliable", "expand"]; forecast { "status": "short", "reserve": 4.0, "local": 4.0, "inflow": 0.0, "local_inflow": 0.0, "demand": 1.05, "ttd": 229.0, "ttd_local": 229.0, "nearest": 6.7, "nearest_home": 9.0, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  the forecast-driven goal has a multi-step or exploratory plan  — Locate food: search unexplored land for food
+  PASS  traits are bounded by their drift cap  — 0.800
+  PASS  curiosity sets how many frontiers are considered
+  PASS  adaptability lowers the failures tolerated
+  PASS  planning sets depth and budget
+  PASS  creativity sets alternatives weighed
+  PASS  risk tolerance scales foreseen risk
+  PASS  self-preservation raises survival goals earlier
+  PASS  persistence strengthens commitment
+  PASS  resourcefulness and patience change plan costs
+  PASS  learning speeds up trait change and trust
+  PASS  a curious character is offered more places to explore  — 1 vs 3
+  PASS  curiosity raises the appeal of exploring
+  PASS  traits and their history persist
+  PASS  a pond holds a finite amount of water  — 24
+  PASS  drinking lowers the level
+  PASS  a dry pond refuses and says why
+  PASS  seepage refills slowly, rain refills faster  — seep 0.24/min, rain 2.24/min
+  PASS  rain comes and goes about as often as intended  — 75 of 400 windows
+  PASS  the agent perceives the water level
+  PASS  a canteen can be crafted from wood
+  PASS  with a canteen the agent is offered to fill it  — 1
+  PASS  filling carries water away from the pond
+  PASS  carried water is offered as a drink
+  PASS  drinking from the canteen relieves thirst
+  PASS  a rain barrel can be sited near home
+  PASS  building finishes a rain barrel
+  PASS  an empty barrel stays empty without rain
+  PASS  rain fills the barrel  — 6.0
+  PASS  the barrel can be drunk from
+  PASS  water levels persist (pond and barrel)
+  PASS  saves from before finite water load as full ponds
+  PASS  the canteen and carried water persist
+  PASS  neglect costs health  — 88.0
+  PASS  health recovers when needs are met
+    survival: 00:59:59 sim, outcomes { "explore:true": 24, "gather:true": 74, "eat:true": 93, "drink:true": 111, "inspect:true": 69, "rest:true": 217, "plan:true": 14, "craft:true": 3, "build:true": 22, "tend:true": 4 }
+    peaks: hunger 57 thirst 59 min energy 70; explored 0% -> 85%; regions ["spawn_clearing", "wilds", "reed_pond", "whispering_woods", "mirror_pond", "far_grove", "berry_meadow", "stone_ridge"]
+    animations: ["idle", "walk", "gather_food", "eat→gather_food", "drink→interact", "interact", "rest→idle", "gather_stone", "gather_wood", "idle_wood", "walk_wood"]
+    cognition: 0 python / 632 local decisions, status 'disabled (offline mode)', 893 events queued
+  PASS  no behavioural livelock: few abandoned actions  — 0 abandoned of 631 outcomes
+  PASS  never fails many times in a row  — longest failure run 0
+  PASS  the executive set itself goals  — { "decisions": 632, "loops": 8, "replans": 29, "recoveries": 8, "interrupts": 0, "blacklisted": 0, "bans": 0, "goals_done": 8 }
+  PASS  production stays proportionate (no endless planting)  — { "pickaxe": 1, "campfire": 1, "berry_patch": 4, "rain_barrel": 1, "axe": 1, "sapling": 4, "basket": 1, "storage": 1 }
   PASS  agent never enters an obstacle cell  — 0 frames
   PASS  agent never teleports  — max step 25.0 px (limit 26.0)
-  PASS  hunger kept below starvation  — peak 51
-  PASS  thirst kept below dehydration  — peak 66
-  PASS  energy never exhausted  — min 75
+  PASS  hunger kept below starvation  — peak 57
+  PASS  thirst kept below dehydration  — peak 59
+  PASS  energy never exhausted  — min 70
   PASS  autonomously ate and drank
-  PASS  explored beyond spawn  — 7 regions
+  PASS  explored beyond spawn  — 8 regions
   PASS  formed discovery memories
   PASS  dreamed while resting  — 38 dreams, last: Slept deeply, without dreams
-  PASS  created something of its own accord  — tools ["axe", "pickaxe", "basket"], built { "berry_patch": 4, "axe": 1, "sapling": 4, "path": 1, "campfire": 1, "pickaxe": 1, "storage": 1, "basket": 1, "house": 1 }
+  PASS  created something of its own accord  — tools ["pickaxe", "axe", "basket"], built { "pickaxe": 1, "campfire": 1, "berry_patch": 4, "rain_barrel": 1, "axe": 1, "sapling": 4, "basket": 1, "storage": 1 }
   PASS  construction does not get stuck failing  — 0 failed builds
   PASS  lived through several days and nights  — Day 7 · 07:11 day
-  PASS  moved beyond mere survival  — Thriving
-  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "rest→idle", "drink→interact", "gather_food", "eat→gather_food", "gather_wood", "idle_wood", "walk_wood", "gather_stone"]
-  SUMMARY {"failed":0,"total":124}
+  PASS  moved beyond mere survival  — Sustaining
+  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "gather_food", "eat→gather_food", "drink→interact", "interact", "rest→idle", "gather_stone", "gather_wood", "idle_wood", "walk_wood"]
+  SUMMARY {"failed":0,"total":206}
 
 == 3. Godot scenario tests with Python online throughout (4 sim-minutes) ==
   PASS  layout is deterministic for a seed  — 136 objects
@@ -175,16 +264,16 @@ Python: Python 3.14.3
   PASS  distant placed object stays unknown
   PASS  observer can introduce a pond on valid land
   PASS  pond placement over existing water is rejected
-  PASS  local policy eats when hungry and drink is gated  — Local policy: eat priority 118 x1.0; distance 2; experience +0.0; foresight +21.4; risk -0
+  PASS  local policy eats when hungry and drink is gated  — Local policy: eat priority 118 x1.0; distance 2; experience +0.0; foresight +21.4; risk -0; goal +0
   PASS  local policy learns from failed outcomes
   PASS  unoffered Python action is rejected and falls back locally
   PASS  offered Python action is accepted
   PASS  response with wrong request id is rejected
   PASS  world save writes atomically
   PASS  needs persist
-  PASS  spatial memory persists  — 18 known
+  PASS  spatial memory persists  — 22 known
   PASS  position persists
-  PASS  unsent events persist  — 2 queued
+  PASS  unsent events persist  — 3 queued
   PASS  resource state persists by id
   PASS  observer-placed objects persist
   PASS  elapsed time persists
@@ -198,6 +287,9 @@ Python: Python 3.14.3
   PASS  deliberation: sleeps at night instead of wandering in the dark  — chose self; Weighed rest self (55); explore 6,6 (13) | Foresaw: after rest self (~6s) hunger 25, thirst 26, energy 100 | Decided to rest self
   PASS  deliberation: ambition favours making something over wandering  — chose idea:sapling; Weighed plan idea:sapling (59); explore 6,6 (27); rest self (20) | Foresaw: after plan idea:sapling (~2s) hunger 21, thirst 22, energy 79 | This serves my project: sapling | Decided to plan idea:sapling
   PASS  deliberation: tends planted food that needs it  — chose patch; Weighed tend patch (33); inspect rock (31); rest self (20) | Foresaw: after tend patch (~3s) hunger 23, thirst 24, energy 79 | This serves my project | Decided to tend patch
+  PASS  deliberation: drinks first when hunger and thirst are both critical  — chose pond; Weighed drink pond (160); eat bush (132); rest self (100) | Ruled out eat bush: thirst would reach 100 before I could get back to water, I would be exhausted by the end | Ruled out rest self: thirst would reach 100 before I could get back to water, hunger would reach 100 before I could get back to food | Foresaw: after drink pond (~5s) hunger 100, thirst 40, energy 0 | Accepted the risk: hunger would reach 100 before I could get back to food, I would be exhausted by the end (no safer option) | Decided to drink pond
+  PASS  deliberation: a goal bonus tips a close choice toward the plan step  — chose pond; Weighed fill the canteen at the pond (30); explore 9,9 (27); rest self (20) | Foresaw: after fill the canteen at the pond (~4s) hunger 33, thirst 34, energy 79 | This advances my goal: Establish reliable access to water | Decided to fill the canteen at the pond
+  PASS  deliberation: without the goal the same choice explores  — chose 9,9; Weighed explore 9,9 (27); rest self (20); fill the canteen at the pond (4) | Foresaw: after explore 9,9 (~2s) hunger 32, thirst 32, energy 79 | Decided to explore 9,9
   PASS  thoughts from Python are sanitised  — 8
   PASS  no dream without new experience
   PASS  dreams when rested after enough experience
@@ -208,7 +300,7 @@ Python: Python 3.14.3
   PASS  a stalled project is doubted and abandoned  — Gave up on the campfire: it has not progressed in a long time
   PASS  dream state persists
   PASS  no projects are planned before the land is known
-  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0, "ambition": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
+  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.02, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0, "ambition": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
   PASS  candidates carry duration, effects and a label
   PASS  planning places a construction site near home  — { "bp": "campfire", "started": 0.0, "why": "I keep resting on bare grass", "site": "built/site-campfire-001" }
   PASS  the site blocks its footprint
@@ -266,33 +358,113 @@ Python: Python 3.14.3
   PASS  ambition and scarcity dream of renewal  — [{ "bp": "berry_patch", "priority": 28.0, "why": "wild food is running out" }, { "bp": "sapling", "priority": 22.0, "why": "the trees will not last forever" }]
   PASS  dreams notice nature running out  — ["Realised the wild berry bushes are dying out (3 spent for good); I must grow my own food", "Realised the trees I cut do not grow back (2 stumps); I should plant new ones"]
   PASS  scarcity raises the priority of growing food
-    survival: 00:03:59 sim, outcomes { "inspect:true": 9, "drink:true": 6, "eat:true": 5, "rest:true": 4, "plan:true": 1, "gather:true": 2, "build:true": 2 }
-    peaks: hunger 48 thirst 52 min energy 69; explored 0% -> 22%; regions ["spawn_clearing", "wilds", "reed_pond"]
-    animations: ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle"]
-    cognition: 29 python / 0 local decisions, status 'online', 1 events queued
+  PASS  relief for one critical need is never abandoned for the other
+  PASS  an action that relieves no critical need is still interrupted
+  PASS  searching for the critical need is not interrupted
+  PASS  starving and parched at once, the agent drinks and eats  — 4 drinks, 3 meals, 0 relief abandoned; { "hunger": 52.3000000000008, "thirst": 15.4, "energy": 88.1466666666666, "curiosity": 52.9416666666665, "ambition": 27.9859999999987, "health": 86.2626666666665 }
+  PASS  deadlock fixture loads  — C:/Users/jmill/Downloads/project_echo_v0.1/project_echo/godot/../tests/fixtures/deadlock_save.json
+  PASS  live food is offered even when the nearest bushes are dead  — 55 candidates: ["rest", "gather", "inspect", "gather", "inspect", "gather", "inspect", "gather", "inspect", "gather", "inspect", "drink", "inspect", "gather", "inspect", "inspect", "rest", "inspect", "inspect", "ins
+  PASS  the deadlocked save recovers: drinks and eats again  — 5 drinks, 5 meals in 240 s
+  PASS  the deadlocked save no longer thrashes  — 0 abandoned of 28 outcomes (was 34,650 loops)
+  PASS  needs come back under control after the deadlock  — from { "hunger": 100.0, "thirst": 100.0, "energy": 0.0, "curiosity": 100.0, "ambition": 100.0, "health": 100.0 } to { "hunger": 40.2999999999993, "thirst": 45.8400000000009, "energy": 75.3599999999999, "curiosity": 69.6666666666633, "ambition": 57.4399999999993, "health": 93.686666666665 }
+  PASS  a depleted target is set aside at once
+  PASS  seeing it replenished lifts the blacklist
+  [ECHO] ✦ Stopped trying to inspect|r1: it failed 3 times (failed)
+  PASS  repeated generic failure blacklists after the trait threshold  — threshold 3
+  PASS  blacklist entries expire
+  PASS  an unreachable target is set aside
+  PASS  a change in the terrain lets it be tried again
+  PASS  an interrupt loop is detected and interrupting is suspended
+  PASS  after an interrupt the critical need's relief is favoured
+  PASS  a run of failures is detected as a stall
+  PASS  a stall falls back to exploring, not random motion
+  PASS  resting in one place is not mistaken for a deadlock
+  PASS  switching back and forth between goals is caught
+  PASS  decisions have unique ids that link to outcomes  — echo-01-d1 echo-01-d2
+  PASS  executive state persists (blacklist, alerts, stats)
+  PASS  planner: thirsty with known water -> drink  — ["drink_source"]
+  PASS  planner: far pond, full canteen -> drink what I carry  — ["drink_carried"]
+  PASS  planner chains steps: make a canteen, then fill it  — ["craft_canteen", "fill_canteen"] cost 36.4
+  PASS  planning depth bounds the search  — [{ "alt": 0, "ok": false, "cost": 0.0, "steps": [], "reason": "no sequence of known actions reaches it", "expanded": 3 }]
+  PASS  the node budget bounds the search  — [{ "alt": 0, "ok": false, "cost": 0.0, "steps": [], "reason": "node budget exhausted", "expanded": 1 }]
+  PASS  creativity: more formulations are weighed  — ["build_barrel"] vs ["craft_canteen", "fill_canteen"]
+  PASS  a banned strategy yields an alternative plan  — ["explore_water"]
+  PASS  one project at a time: a busy slot blocks another build
+  PASS  no known water and nothing left to explore: no plan is invented
+  PASS  planning is fast enough to run every decision  — 259 us per plan
+  PASS  plan steps map onto offered candidates
+  PASS  forecast: a shrinking pond near home is short  — { "status": "short", "reserve": 10.0, "local": 10.0, "inflow": 0.0, "local_inflow": 0.0, "demand": 1.05, "ttd": 571.0, "ttd_local": 571.0, "nearest": 2.8, "nearest_home": 2.8, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  forecast: observed regrowth makes it sustainable  — { "status": "secure", "reserve": 10.0, "local": 10.0, "inflow": 2.0, "local_inflow": 2.0, "demand": 1.05, "ttd": -1.0, "ttd_local": -1.0, "nearest": 2.8, "nearest_home": 2.8, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  forecast: old sightings carry less confidence  — { "status": "critical", "reserve": 0.4, "local": 0.4, "inflow": 0.0, "local_inflow": 0.0, "demand": 1.05, "ttd": 20.0, "ttd_local": 20.0, "nearest": 2.8, "nearest_home": 2.8, "sources": 1, "available": 1, "carried": 0.0, "confidence": 0.04, "trend": 0.0 }
+  PASS  forecast: plentiful but distant water is 'far'  — { "status": "far", "reserve": 60.0, "local": 0.0, "inflow": 2.0, "local_inflow": 0.0, "demand": 1.05, "ttd": -1.0, "ttd_local": 0.0, "nearest": 30.0, "nearest_home": 30.0, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  forecast: only dead bushes means no food
+  PASS  scarcity is foreseen: a water goal forms before thirst is pressing  — ["find_food", "water_reliable", "expand"]; forecast { "status": "short", "reserve": 4.0, "local": 4.0, "inflow": 0.0, "local_inflow": 0.0, "demand": 1.05, "ttd": 229.0, "ttd_local": 229.0, "nearest": 6.7, "nearest_home": 9.0, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  the forecast-driven goal has a multi-step or exploratory plan  — Locate food: search unexplored land for food
+  PASS  traits are bounded by their drift cap  — 0.800
+  PASS  curiosity sets how many frontiers are considered
+  PASS  adaptability lowers the failures tolerated
+  PASS  planning sets depth and budget
+  PASS  creativity sets alternatives weighed
+  PASS  risk tolerance scales foreseen risk
+  PASS  self-preservation raises survival goals earlier
+  PASS  persistence strengthens commitment
+  PASS  resourcefulness and patience change plan costs
+  PASS  learning speeds up trait change and trust
+  PASS  a curious character is offered more places to explore  — 1 vs 3
+  PASS  curiosity raises the appeal of exploring
+  PASS  traits and their history persist
+  PASS  a pond holds a finite amount of water  — 24
+  PASS  drinking lowers the level
+  PASS  a dry pond refuses and says why
+  PASS  seepage refills slowly, rain refills faster  — seep 0.24/min, rain 2.24/min
+  PASS  rain comes and goes about as often as intended  — 75 of 400 windows
+  PASS  the agent perceives the water level
+  PASS  a canteen can be crafted from wood
+  PASS  with a canteen the agent is offered to fill it  — 1
+  PASS  filling carries water away from the pond
+  PASS  carried water is offered as a drink
+  PASS  drinking from the canteen relieves thirst
+  PASS  a rain barrel can be sited near home
+  PASS  building finishes a rain barrel
+  PASS  an empty barrel stays empty without rain
+  PASS  rain fills the barrel  — 6.0
+  PASS  the barrel can be drunk from
+  PASS  water levels persist (pond and barrel)
+  PASS  saves from before finite water load as full ponds
+  PASS  the canteen and carried water persist
+  PASS  neglect costs health  — 88.0
+  PASS  health recovers when needs are met
+    survival: 00:03:59 sim, outcomes { "explore:true": 1, "eat:true": 4, "drink:true": 5, "rest:true": 3, "plan:true": 2, "gather:true": 7, "inspect:true": 5, "build:true": 3 }
+    peaks: hunger 56 thirst 60 min energy 68; explored 0% -> 28%; regions ["spawn_clearing", "wilds", "berry_meadow"]
+    animations: ["idle", "walk", "gather_food", "eat→gather_food", "drink→interact", "rest→idle", "gather_wood", "idle_wood", "walk_wood", "interact", "gather_stone"]
+    cognition: 31 python / 0 local decisions, status 'online', 1 events queued
+  PASS  no behavioural livelock: few abandoned actions  — 0 abandoned of 30 outcomes
+  PASS  never fails many times in a row  — longest failure run 0
+  PASS  the executive set itself goals  — { "decisions": 31, "loops": 0, "replans": 5, "recoveries": 0, "interrupts": 0, "blacklisted": 0, "bans": 0, "goals_done": 3 }
+  PASS  production stays proportionate (no endless planting)  — { "rain_barrel": 1 }
   PASS  agent never enters an obstacle cell  — 0 frames
   PASS  agent never teleports  — max step 25.0 px (limit 26.0)
-  PASS  hunger kept below starvation  — peak 48
-  PASS  thirst kept below dehydration  — peak 52
-  PASS  energy never exhausted  — min 69
+  PASS  hunger kept below starvation  — peak 56
+  PASS  thirst kept below dehydration  — peak 60
+  PASS  energy never exhausted  — min 68
   PASS  autonomously ate and drank
   PASS  explored beyond spawn  — 3 regions
   PASS  formed discovery memories
-  PASS  dreamed while resting  — 3 dreams, last: Dreamt about the time I planted a berry patch
-  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle"]
-  PASS  decisions came from Python while online  — 29 remote / 0 local
+  PASS  dreamed while resting  — 3 dreams, last: Dreamt about the time I finished building a rain barrel, and about the time I discovered a shelter in Spawn Clearing
+  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "gather_food", "eat→gather_food", "drink→interact", "rest→idle", "gather_wood", "idle_wood", "walk_wood", "interact", "gather_stone"]
+  PASS  decisions came from Python while online  — 31 remote / 0 local
   PASS  Python acknowledged queued events  — 1 queued
-  SUMMARY {"failed":0,"total":122}
-  SQLite after run: {"episodes":91,"places":26,"decisions":40,"observations":40}
+  SUMMARY {"failed":0,"total":204}
+  SQLite after run: {"episodes":210,"places":42,"decisions":92,"observations":92,"executive":92}
   Sample persisted memories:
     [outcome] drink spawn_clearing/pond: Drank from a pond
-    [outcome] inspect wilds/tree-05: Inspected a tree closely
-    [outcome] inspect wilds/tree-03: Inspected a tree closely
-    [memory] discover reed_pond/tree-06: Discovered a tree in Reed Pond
-    [outcome] eat spawn_clearing/bush-02: Ate berries from a berry bush
+    [outcome] inspect spawn_clearing/tree-02: Inspected a tree closely
+    [memory] discover wilds/tree-21: Discovered a tree in the wilds
+    [outcome] gather spawn_clearing/bush-02: Gathered berries to carry
+    [outcome] gather spawn_clearing/bush-02: Gathered berries to carry
 
 == 4. SQLite persistence across a service restart ==
-  counts after restart: {"episodes":91,"places":26,"decisions":40,"observations":40} (expected equal to the counts above)
+  counts after restart: {"episodes":210,"places":42,"decisions":92,"observations":92,"executive":92} (expected equal to the counts above)
 
 == 5. Python killed mid-run (60 sim-minutes) ==
   Python service stopped 6 s into the run
@@ -315,16 +487,16 @@ Python: Python 3.14.3
   PASS  distant placed object stays unknown
   PASS  observer can introduce a pond on valid land
   PASS  pond placement over existing water is rejected
-  PASS  local policy eats when hungry and drink is gated  — Local policy: eat priority 118 x1.0; distance 2; experience +0.0; foresight +21.4; risk -0
+  PASS  local policy eats when hungry and drink is gated  — Local policy: eat priority 118 x1.0; distance 2; experience +0.0; foresight +21.4; risk -0; goal +0
   PASS  local policy learns from failed outcomes
   PASS  unoffered Python action is rejected and falls back locally
   PASS  offered Python action is accepted
   PASS  response with wrong request id is rejected
   PASS  world save writes atomically
   PASS  needs persist
-  PASS  spatial memory persists  — 17 known
+  PASS  spatial memory persists  — 22 known
   PASS  position persists
-  PASS  unsent events persist  — 0 queued
+  PASS  unsent events persist  — 2 queued
   PASS  resource state persists by id
   PASS  observer-placed objects persist
   PASS  elapsed time persists
@@ -338,6 +510,9 @@ Python: Python 3.14.3
   PASS  deliberation: sleeps at night instead of wandering in the dark  — chose self; Weighed rest self (55); explore 6,6 (13) | Foresaw: after rest self (~6s) hunger 25, thirst 26, energy 100 | Decided to rest self
   PASS  deliberation: ambition favours making something over wandering  — chose idea:sapling; Weighed plan idea:sapling (59); explore 6,6 (27); rest self (20) | Foresaw: after plan idea:sapling (~2s) hunger 21, thirst 22, energy 79 | This serves my project: sapling | Decided to plan idea:sapling
   PASS  deliberation: tends planted food that needs it  — chose patch; Weighed tend patch (33); inspect rock (31); rest self (20) | Foresaw: after tend patch (~3s) hunger 23, thirst 24, energy 79 | This serves my project | Decided to tend patch
+  PASS  deliberation: drinks first when hunger and thirst are both critical  — chose pond; Weighed drink pond (160); eat bush (132); rest self (100) | Ruled out eat bush: thirst would reach 100 before I could get back to water, I would be exhausted by the end | Ruled out rest self: thirst would reach 100 before I could get back to water, hunger would reach 100 before I could get back to food | Foresaw: after drink pond (~5s) hunger 100, thirst 40, energy 0 | Accepted the risk: hunger would reach 100 before I could get back to food, I would be exhausted by the end (no safer option) | Decided to drink pond
+  PASS  deliberation: a goal bonus tips a close choice toward the plan step  — chose pond; Weighed fill the canteen at the pond (30); explore 9,9 (27); rest self (20) | Foresaw: after fill the canteen at the pond (~4s) hunger 33, thirst 34, energy 79 | This advances my goal: Establish reliable access to water | Decided to fill the canteen at the pond
+  PASS  deliberation: without the goal the same choice explores  — chose 9,9; Weighed explore 9,9 (27); rest self (20); fill the canteen at the pond (4) | Foresaw: after explore 9,9 (~2s) hunger 32, thirst 32, energy 79 | Decided to explore 9,9
   PASS  thoughts from Python are sanitised  — 8
   PASS  no dream without new experience
   PASS  dreams when rested after enough experience
@@ -348,7 +523,7 @@ Python: Python 3.14.3
   PASS  a stalled project is doubted and abandoned  — Gave up on the campfire: it has not progressed in a long time
   PASS  dream state persists
   PASS  no projects are planned before the land is known
-  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.0, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0, "ambition": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
+  PASS  an idea is offered as a plan candidate  — [{ "action": "plan", "target": "idea:campfire", "distance": 0, "x": 17, "y": 21, "affordance": 1.02, "kind": "idea", "priority": 18.0, "project": "campfire", "why": "I keep resting on bare grass", "duration": 1.5, "effects": { "curiosity": -6.0, "ambition": -6.0 }, "label": "plan to build a campfire (I keep resting on bare grass)" }]
   PASS  candidates carry duration, effects and a label
   PASS  planning places a construction site near home  — { "bp": "campfire", "started": 0.0, "why": "I keep resting on bare grass", "site": "built/site-campfire-001" }
   PASS  the site blocks its footprint
@@ -406,24 +581,104 @@ Python: Python 3.14.3
   PASS  ambition and scarcity dream of renewal  — [{ "bp": "berry_patch", "priority": 28.0, "why": "wild food is running out" }, { "bp": "sapling", "priority": 22.0, "why": "the trees will not last forever" }]
   PASS  dreams notice nature running out  — ["Realised the wild berry bushes are dying out (3 spent for good); I must grow my own food", "Realised the trees I cut do not grow back (2 stumps); I should plant new ones"]
   PASS  scarcity raises the priority of growing food
-    survival: 00:59:59 sim, outcomes { "inspect:true": 59, "drink:true": 99, "eat:true": 83, "rest:true": 179, "plan:true": 15, "gather:true": 52, "build:true": 25, "craft:true": 3, "explore:true": 22, "tend:true": 15, "store:true": 2 }
-    peaks: hunger 57 thirst 70 min energy 68; explored 0% -> 69%; regions ["spawn_clearing", "wilds", "whispering_woods", "reed_pond", "berry_meadow", "mirror_pond"]
-    animations: ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle", "gather_stone", "gather_wood", "idle_wood", "walk_wood"]
-    cognition: 46 python / 509 local decisions, status 'offline - local fallback', 684 events queued
+  PASS  relief for one critical need is never abandoned for the other
+  PASS  an action that relieves no critical need is still interrupted
+  PASS  searching for the critical need is not interrupted
+  PASS  starving and parched at once, the agent drinks and eats  — 4 drinks, 4 meals, 0 relief abandoned; { "hunger": 9.49999999999998, "thirst": 35.4200000000001, "energy": 91.32, "curiosity": 40.9416666666666, "ambition": 27.9859999999987, "health": 87.6866666666664 }
+  PASS  deadlock fixture loads  — C:/Users/jmill/Downloads/project_echo_v0.1/project_echo/godot/../tests/fixtures/deadlock_save.json
+  PASS  live food is offered even when the nearest bushes are dead  — 55 candidates: ["rest", "gather", "inspect", "gather", "inspect", "gather", "inspect", "gather", "inspect", "gather", "inspect", "drink", "inspect", "gather", "inspect", "inspect", "rest", "inspect", "inspect", "ins
+  PASS  the deadlocked save recovers: drinks and eats again  — 5 drinks, 5 meals in 240 s
+  PASS  the deadlocked save no longer thrashes  — 0 abandoned of 29 outcomes (was 34,650 loops)
+  PASS  needs come back under control after the deadlock  — from { "hunger": 100.0, "thirst": 100.0, "energy": 0.0, "curiosity": 100.0, "ambition": 100.0, "health": 100.0 } to { "hunger": 42.5000000000016, "thirst": 45.840000000001, "energy": 65.7466666666665, "curiosity": 61.266666666663, "ambition": 54.8480000000017, "health": 99.0199999999982 }
+  PASS  a depleted target is set aside at once
+  PASS  seeing it replenished lifts the blacklist
+  [ECHO] ✦ Stopped trying to inspect|r1: it failed 3 times (failed)
+  PASS  repeated generic failure blacklists after the trait threshold  — threshold 3
+  PASS  blacklist entries expire
+  PASS  an unreachable target is set aside
+  PASS  a change in the terrain lets it be tried again
+  PASS  an interrupt loop is detected and interrupting is suspended
+  PASS  after an interrupt the critical need's relief is favoured
+  PASS  a run of failures is detected as a stall
+  PASS  a stall falls back to exploring, not random motion
+  PASS  resting in one place is not mistaken for a deadlock
+  PASS  switching back and forth between goals is caught
+  PASS  decisions have unique ids that link to outcomes  — echo-01-d1 echo-01-d2
+  PASS  executive state persists (blacklist, alerts, stats)
+  PASS  planner: thirsty with known water -> drink  — ["drink_source"]
+  PASS  planner: far pond, full canteen -> drink what I carry  — ["drink_carried"]
+  PASS  planner chains steps: make a canteen, then fill it  — ["craft_canteen", "fill_canteen"] cost 36.4
+  PASS  planning depth bounds the search  — [{ "alt": 0, "ok": false, "cost": 0.0, "steps": [], "reason": "no sequence of known actions reaches it", "expanded": 3 }]
+  PASS  the node budget bounds the search  — [{ "alt": 0, "ok": false, "cost": 0.0, "steps": [], "reason": "node budget exhausted", "expanded": 1 }]
+  PASS  creativity: more formulations are weighed  — ["build_barrel"] vs ["craft_canteen", "fill_canteen"]
+  PASS  a banned strategy yields an alternative plan  — ["explore_water"]
+  PASS  one project at a time: a busy slot blocks another build
+  PASS  no known water and nothing left to explore: no plan is invented
+  PASS  planning is fast enough to run every decision  — 255 us per plan
+  PASS  plan steps map onto offered candidates
+  PASS  forecast: a shrinking pond near home is short  — { "status": "short", "reserve": 10.0, "local": 10.0, "inflow": 0.0, "local_inflow": 0.0, "demand": 1.05, "ttd": 571.0, "ttd_local": 571.0, "nearest": 2.8, "nearest_home": 2.8, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  forecast: observed regrowth makes it sustainable  — { "status": "secure", "reserve": 10.0, "local": 10.0, "inflow": 2.0, "local_inflow": 2.0, "demand": 1.05, "ttd": -1.0, "ttd_local": -1.0, "nearest": 2.8, "nearest_home": 2.8, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  forecast: old sightings carry less confidence  — { "status": "critical", "reserve": 0.4, "local": 0.4, "inflow": 0.0, "local_inflow": 0.0, "demand": 1.05, "ttd": 20.0, "ttd_local": 20.0, "nearest": 2.8, "nearest_home": 2.8, "sources": 1, "available": 1, "carried": 0.0, "confidence": 0.04, "trend": 0.0 }
+  PASS  forecast: plentiful but distant water is 'far'  — { "status": "far", "reserve": 60.0, "local": 0.0, "inflow": 2.0, "local_inflow": 0.0, "demand": 1.05, "ttd": -1.0, "ttd_local": 0.0, "nearest": 30.0, "nearest_home": 30.0, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  forecast: only dead bushes means no food
+  PASS  scarcity is foreseen: a water goal forms before thirst is pressing  — ["find_food", "water_reliable", "expand"]; forecast { "status": "short", "reserve": 4.0, "local": 4.0, "inflow": 0.0, "local_inflow": 0.0, "demand": 1.05, "ttd": 229.0, "ttd_local": 229.0, "nearest": 6.7, "nearest_home": 9.0, "sources": 1, "available": 1, "carried": 0.0, "confidence": 1.0, "trend": 0.0 }
+  PASS  the forecast-driven goal has a multi-step or exploratory plan  — Locate food: search unexplored land for food
+  PASS  traits are bounded by their drift cap  — 0.800
+  PASS  curiosity sets how many frontiers are considered
+  PASS  adaptability lowers the failures tolerated
+  PASS  planning sets depth and budget
+  PASS  creativity sets alternatives weighed
+  PASS  risk tolerance scales foreseen risk
+  PASS  self-preservation raises survival goals earlier
+  PASS  persistence strengthens commitment
+  PASS  resourcefulness and patience change plan costs
+  PASS  learning speeds up trait change and trust
+  PASS  a curious character is offered more places to explore  — 1 vs 3
+  PASS  curiosity raises the appeal of exploring
+  PASS  traits and their history persist
+  PASS  a pond holds a finite amount of water  — 24
+  PASS  drinking lowers the level
+  PASS  a dry pond refuses and says why
+  PASS  seepage refills slowly, rain refills faster  — seep 0.24/min, rain 2.24/min
+  PASS  rain comes and goes about as often as intended  — 75 of 400 windows
+  PASS  the agent perceives the water level
+  PASS  a canteen can be crafted from wood
+  PASS  with a canteen the agent is offered to fill it  — 1
+  PASS  filling carries water away from the pond
+  PASS  carried water is offered as a drink
+  PASS  drinking from the canteen relieves thirst
+  PASS  a rain barrel can be sited near home
+  PASS  building finishes a rain barrel
+  PASS  an empty barrel stays empty without rain
+  PASS  rain fills the barrel  — 6.0
+  PASS  the barrel can be drunk from
+  PASS  water levels persist (pond and barrel)
+  PASS  saves from before finite water load as full ponds
+  PASS  the canteen and carried water persist
+  PASS  neglect costs health  — 88.0
+  PASS  health recovers when needs are met
+    survival: 00:59:59 sim, outcomes { "explore:true": 36, "drink:true": 106, "inspect:true": 61, "eat:true": 88, "rest:true": 187, "gather:true": 48, "plan:true": 14, "build:true": 22, "craft:true": 3, "tend:true": 24, "store:true": 1 }
+    peaks: hunger 55 thirst 68 min energy 64; explored 0% -> 80%; regions ["spawn_clearing", "wilds", "whispering_woods", "mirror_pond", "berry_meadow", "reed_pond", "stone_ridge"]
+    animations: ["idle", "walk", "drink→interact", "interact", "gather_food", "eat→gather_food", "rest→idle", "gather_wood", "idle_wood", "walk_wood", "gather_stone"]
+    cognition: 0 python / 590 local decisions, status 'offline - local fallback', 865 events queued
+  PASS  no behavioural livelock: few abandoned actions  — 0 abandoned of 590 outcomes
+  PASS  never fails many times in a row  — longest failure run 0
+  PASS  the executive set itself goals  — { "decisions": 590, "loops": 0, "replans": 17, "recoveries": 0, "interrupts": 0, "blacklisted": 0, "bans": 0, "goals_done": 8 }
+  PASS  production stays proportionate (no endless planting)  — { "rain_barrel": 1, "campfire": 1, "axe": 1, "sapling": 4, "basket": 1, "pickaxe": 1, "berry_patch": 4, "storage": 1 }
   PASS  agent never enters an obstacle cell  — 0 frames
   PASS  agent never teleports  — max step 25.0 px (limit 26.0)
-  PASS  hunger kept below starvation  — peak 57
-  PASS  thirst kept below dehydration  — peak 70
-  PASS  energy never exhausted  — min 68
+  PASS  hunger kept below starvation  — peak 55
+  PASS  thirst kept below dehydration  — peak 68
+  PASS  energy never exhausted  — min 64
   PASS  autonomously ate and drank
-  PASS  explored beyond spawn  — 6 regions
+  PASS  explored beyond spawn  — 7 regions
   PASS  formed discovery memories
-  PASS  dreamed while resting  — 39 dreams, last: Slept deeply, without dreams
-  PASS  created something of its own accord  — tools ["axe", "basket", "pickaxe"], built { "berry_patch": 4, "path": 1, "campfire": 1, "axe": 1, "sapling": 4, "basket": 1, "pickaxe": 1, "storage": 1, "house": 1 }
+  PASS  dreamed while resting  — 40 dreams, last: Slept deeply, without dreams
+  PASS  created something of its own accord  — tools ["axe", "basket", "pickaxe"], built { "rain_barrel": 1, "campfire": 1, "axe": 1, "sapling": 4, "basket": 1, "pickaxe": 1, "berry_patch": 4, "storage": 1 }
   PASS  construction does not get stuck failing  — 0 failed builds
   PASS  lived through several days and nights  — Day 7 · 07:11 day
-  PASS  moved beyond mere survival  — Thriving
-  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "interact", "drink→interact", "gather_food", "eat→gather_food", "rest→idle", "gather_stone", "gather_wood", "idle_wood", "walk_wood"]
-  SUMMARY {"failed":0,"total":124}
+  PASS  moved beyond mere survival  — Sustaining
+  PASS  animation states cover idle, walk and interactions  — ["idle", "walk", "drink→interact", "interact", "gather_food", "eat→gather_food", "rest→idle", "gather_wood", "idle_wood", "walk_wood", "gather_stone"]
+  SUMMARY {"failed":0,"total":206}
 
-Transcript files: C:\Users\jmill\AppData\Local\Temp\echo-tests-4de72d67
+Transcript files: C:\Users\jmill\AppData\Local\Temp\echo-tests-7bf215df

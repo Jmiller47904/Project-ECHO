@@ -35,6 +35,7 @@ func record(kind: String, action: String, target: String, success: bool, note: S
 		"sim_time": snappedf(float(context.get("sim_time", 0.0)), 0.01),
 		"needs": context.get("needs", {}),
 		"x": int(context.get("x", 0)), "y": int(context.get("y", 0)),
+		"decision": str(context.get("decision", "")),   # links the event to the decision behind it
 	}
 	outbox.append(e)
 	if outbox.size() > OUTBOX_CAP:

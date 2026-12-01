@@ -410,6 +410,149 @@
       ],
       "expect": "patch",
       "expect_thought": "This serves my project"
+    },
+    {
+      "name": "drinks first when hunger and thirst are both critical",
+      "needs": {
+        "hunger": 100,
+        "thirst": 100,
+        "energy": 0,
+        "curiosity": 100
+      },
+      "history": {},
+      "candidates": [
+        {
+          "action": "drink",
+          "target": "pond",
+          "distance": 5,
+          "x": 22,
+          "y": 17,
+          "duration": 4.5,
+          "effects": {
+            "thirst": -60
+          }
+        },
+        {
+          "action": "eat",
+          "target": "bush",
+          "distance": 24,
+          "x": 11,
+          "y": 23,
+          "duration": 12.5,
+          "effects": {
+            "hunger": -45
+          }
+        },
+        {
+          "action": "rest",
+          "target": "self",
+          "distance": 0,
+          "x": 25,
+          "y": 14,
+          "duration": 6,
+          "effects": {
+            "energy": 36
+          }
+        }
+      ],
+      "expect": "pond",
+      "expect_thought": "Decided to drink"
+    },
+    {
+      "name": "a goal bonus tips a close choice toward the plan step",
+      "needs": {
+        "hunger": 30,
+        "thirst": 30,
+        "energy": 80,
+        "curiosity": 40,
+        "ambition": 20
+      },
+      "history": {},
+      "candidates": [
+        {
+          "action": "explore",
+          "target": "9,9",
+          "distance": 3,
+          "x": 9,
+          "y": 9,
+          "duration": 2.2,
+          "effects": {
+            "curiosity": -18
+          }
+        },
+        {
+          "action": "fill",
+          "target": "pond",
+          "distance": 4,
+          "x": 4,
+          "y": 4,
+          "duration": 3.7,
+          "effects": {},
+          "goal_bonus": 26,
+          "goal": "Establish reliable access to water",
+          "label": "fill the canteen at the pond"
+        },
+        {
+          "action": "rest",
+          "target": "self",
+          "distance": 0,
+          "x": 5,
+          "y": 5,
+          "duration": 6,
+          "effects": {
+            "energy": 36
+          }
+        }
+      ],
+      "expect": "pond",
+      "expect_thought": "This advances my goal"
+    },
+    {
+      "name": "without the goal the same choice explores",
+      "needs": {
+        "hunger": 30,
+        "thirst": 30,
+        "energy": 80,
+        "curiosity": 40,
+        "ambition": 20
+      },
+      "history": {},
+      "candidates": [
+        {
+          "action": "explore",
+          "target": "9,9",
+          "distance": 3,
+          "x": 9,
+          "y": 9,
+          "duration": 2.2,
+          "effects": {
+            "curiosity": -18
+          }
+        },
+        {
+          "action": "fill",
+          "target": "pond",
+          "distance": 4,
+          "x": 4,
+          "y": 4,
+          "duration": 3.7,
+          "effects": {},
+          "label": "fill the canteen at the pond"
+        },
+        {
+          "action": "rest",
+          "target": "self",
+          "distance": 0,
+          "x": 5,
+          "y": 5,
+          "duration": 6,
+          "effects": {
+            "energy": 36
+          }
+        }
+      ],
+      "expect": "9,9",
+      "expect_thought": "Decided to explore"
     }
   ]
 }

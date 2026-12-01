@@ -16,6 +16,9 @@ const CELL := 32
 var astar := AStarGrid2D.new()
 var size_cells := Vector2i.ZERO
 var _block_count: Dictionary = {}  # Vector2i -> int
+## Increments whenever walkability changes, so remembered "unreachable"
+## verdicts can be re-examined (Executive.on_nav_revision).
+var revision := 0
 
 
 func setup(world_size_px: Vector2i) -> void:
@@ -60,12 +63,14 @@ func cells_in_rect(r: Rect2) -> Array[Vector2i]:
 
 
 func block(cells: Array[Vector2i]) -> void:
+	revision += 1
 	for c in cells:
 		_block_count[c] = int(_block_count.get(c, 0)) + 1
 		astar.set_point_solid(c, true)
 
 
 func unblock(cells: Array[Vector2i]) -> void:
+	revision += 1
 	for c in cells:
 		var n := int(_block_count.get(c, 0)) - 1
 		if n <= 0:

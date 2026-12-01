@@ -13,9 +13,11 @@ CREATE TABLE IF NOT EXISTS observations (agent TEXT, id TEXT, at REAL, payload T
 CREATE TABLE IF NOT EXISTS episodes (agent TEXT, id TEXT, at REAL, action TEXT, target TEXT, success INTEGER, payload TEXT, PRIMARY KEY(agent,id));
 CREATE TABLE IF NOT EXISTS places (agent TEXT, id TEXT, kind TEXT, x INTEGER, y INTEGER, available INTEGER, last_seen REAL, PRIMARY KEY(agent,id));
 CREATE TABLE IF NOT EXISTS decisions (agent TEXT, id TEXT, at REAL, payload TEXT, PRIMARY KEY(agent,id));
+CREATE TABLE IF NOT EXISTS executive (agent TEXT, id TEXT, at REAL, decision TEXT, goal TEXT, payload TEXT, PRIMARY KEY(agent,id));
 '''
+EXECUTIVE_KEEP = 2000   # executive snapshots kept per agent (oldest pruned)
 
-GOALS = {'eat':'Satisfy hunger','drink':'Quench thirst','rest':'Recover energy','explore':'Explore unfamiliar territory','gather':'Stockpile materials','inspect':'Investigate something new','plan':'Plan a project','build':'Construct something','craft':'Craft a tool','tend':'Tend what I planted','store':'Store materials'}
+GOALS = {'eat':'Satisfy hunger','drink':'Quench thirst','rest':'Recover energy','explore':'Explore unfamiliar territory','gather':'Stockpile materials','inspect':'Investigate something new','plan':'Plan a project','build':'Construct something','craft':'Craft a tool','tend':'Tend what I planted','store':'Store materials','fill':'Carry water'}
 # ambition: the drive to make lasting progress. It rises slowly and only
 # achievements (building, crafting, planting, tending) satisfy it.
 NEED_KEYS = ('hunger', 'thirst', 'energy', 'curiosity', 'ambition')
@@ -30,6 +32,8 @@ FORESIGHT = 0.25      # weight of projected wellbeing gain
 DETOUR = 1.25         # straight-line to route-length allowance when estimating a return trip
 DEFAULT_RATES = {'hunger': 0.75, 'thirst': 1.05, 'energy': -0.35, 'curiosity': 0.5, 'ambition': 0.12}
 SPEED_TILES = 150.0 / 64.0
+MAX_GOAL_BONUS = 40.0  # cap on the executive's plan-step bonus (Godot executive.gd)
+TRAIT_KEYS = ('curiosity','creativity','adaptability','persistence','risk_tolerance','resourcefulness','patience','planning','learning','self_preservation','industriousness')
 
 def DRIVE(v):
     """Survival drives escalate past 55 so a distant necessity wins in time."""
@@ -43,7 +47,7 @@ def urgencies(needs):
             'explore': c*0.48+12, 'inspect': c*0.6+8,
             'gather': c*0.15+4,
             'plan': c*0.25+10+amb*0.3, 'build': c*0.1+28+amb*0.25, 'craft': c*0.1+26+amb*0.25,
-            'tend': c*0.1+14+amb*0.3, 'store': c*0.1+20}
+            'tend': c*0.1+14+amb*0.3, 'store': c*0.1+20, 'fill': c*0.1+6}
 
 def num(v, default=0.0, lo=-1e9, hi=1e9):
     try:
@@ -56,13 +60,18 @@ def affordance(c):
     """Optional quality multiplier the simulator attaches to a candidate (e.g. shelter rest)."""
     return num(c.get('affordance', 1.0), 1.0, 0.0, 3.0)
 
+def goal_bonus(c):
+    """Bonus the Godot executive gives to candidates that carry out its active plan."""
+    return num(c.get('goal_bonus', 0), 0, 0, MAX_GOAL_BONUS)
+
 def drive_of(c, needs, urgency):
     a = c['action']
     # "search" explores in order to satisfy an unmet need and borrows that need's drive.
     if a == 'search':
         n = c.get('need')
-        return 0.8*DRIVE(needs[n]) if n in ('hunger','thirst') else -1000
+        return 0.8*DRIVE(needs[n]) + goal_bonus(c) if n in ('hunger','thirst') else -1000
     u = urgency.get(a, -1000)
+    if u > -1000: u += goal_bonus(c)
     if a == 'plan':
         u += num(c.get('priority', 0), 0, 0, 30)
     if a == 'gather' and c.get('plan') is True:
@@ -95,7 +104,7 @@ def duration(c):
 DEFAULT_EFFECTS = {'eat': {'hunger': -45}, 'drink': {'thirst': -60}, 'rest': {'energy': 36},
                    'explore': {'curiosity': -18}, 'search': {'curiosity': -18}, 'inspect': {'curiosity': -12}, 'gather': {'curiosity': -4},
                    'plan': {'curiosity': -6, 'ambition': -6}, 'build': {'curiosity': -6, 'ambition': -8}, 'craft': {'curiosity': -6, 'ambition': -20},
-                   'tend': {'ambition': -8}}
+                   'tend': {'ambition': -8}, 'fill': {}}
 
 def effects(c):
     e = c.get('effects')
@@ -110,7 +119,12 @@ def label(c):
     l = c.get('label')
     return l[:80] if isinstance(l, str) and l else f"{c['action']} {c['target']}"
 
-def deliberate(needs, candidates, history, rates=None):
+def risk_scale(traits):
+    """Risk tolerance (0..1) scales foreseen risk: 1.5 - rt, 1.0 when neutral or absent."""
+    rt = num(traits.get('risk_tolerance', 0.5), 0.5, 0, 1) if isinstance(traits, dict) else 0.5
+    return 1.5 - rt
+
+def deliberate(needs, candidates, history, rates=None, traits=None):
     """Critical deliberation over the offered candidates.
 
     1. Score every admissible candidate (drive x affordance - distance + experience).
@@ -118,8 +132,11 @@ def deliberate(needs, candidates, history, rates=None):
        (scaled by how reliable the target has been), estimate the risk of being
        caught far from water or food when the trip ends, and weigh project commitment.
     3. Pick the best examined option and explain it as a chain of thoughts.
-    Returns (chosen candidate, thoughts, reason). Mirrored by deliberation.gd.
+    Risk is scaled by risk_scale(traits); a goal_bonus from the executive adds
+    to urgency and is explained as a thought. Returns (chosen candidate,
+    thoughts, reason). Mirrored by deliberation.gd.
     """
+    rs = risk_scale(traits)
     needs = {k: num(needs.get(k, 0), 0, 0, 100) for k in NEED_KEYS}
     r = dict(DEFAULT_RATES)
     if isinstance(rates, dict):
@@ -150,6 +167,7 @@ def deliberate(needs, candidates, history, rates=None):
                 risk_notes.append(f"{n} would reach {min(eta, 100):.0f} before I could get back to {'water' if n == 'thirst' else 'food'}")
         if proj['energy'] < 10 and eff['energy'] <= 0:
             risk += 25; risk_notes.append('I would be exhausted by the end')
+        risk *= rs
         total = base(c) + FORESIGHT*gain - risk
         examined.append({'c': c, 'base': base(c), 'gain': gain, 'risk': risk, 'notes': risk_notes, 'rel': rel, 'proj': proj, 't': t, 'total': total})
     best = examined[0]
@@ -170,9 +188,11 @@ def deliberate(needs, candidates, history, rates=None):
     if chosen.get('plan') is True or chosen['action'] in ('plan', 'build', 'craft', 'tend'):
         proj_name = chosen.get('project')
         thoughts.append('This serves my project' + (f": {proj_name}" if isinstance(proj_name, str) and proj_name else ''))
+    if goal_bonus(chosen) > 0 and isinstance(chosen.get('goal'), str) and chosen['goal']:
+        thoughts.append('This advances my goal: ' + chosen['goal'][:80])
     thoughts.append(f"Decided to {label(chosen)}")
     reason = (f"{chosen['action']} priority {drive_of(chosen, needs, urgency):.0f} x{affordance(chosen):.2g}; distance {chosen['distance']}; "
-              f"experience adjustment {9*history.get(chosen['target'],0):+.1f}; foresight {FORESIGHT*best['gain']:+.1f}; risk -{best['risk']:.0f}")
+              f"experience adjustment {9*history.get(chosen['target'],0):+.1f}; foresight {FORESIGHT*best['gain']:+.1f}; risk -{best['risk']:.0f}; goal +{goal_bonus(chosen):.0f}")
     return chosen, [t[:200] for t in thoughts[:8]], reason
 
 class Brain:
@@ -203,6 +223,16 @@ class Brain:
             raise ValueError('invalid candidates')
         if len(candidates) > 400 or len(o.get('events', [])) > 1000:
             raise ValueError('too many records')
+        traits = o.get('traits')
+        if traits is not None:
+            if not isinstance(traits, dict) or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 <= v <= 1 for v in traits.values()):
+                raise ValueError('invalid traits')
+            traits = {k: float(traits[k]) for k in TRAIT_KEYS if k in traits}
+        executive = o.get('executive')
+        if executive is not None and not isinstance(executive, dict):
+            raise ValueError('invalid executive')
+        decision_id = o.get('decision_id')
+        decision_id = decision_id[:64] if isinstance(decision_id, str) else ''
         now = time.time()
         with closing(self.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
@@ -224,10 +254,17 @@ class Brain:
             history = {r['target']: r['quality'] for r in db.execute(
                 "SELECT target, AVG(CASE WHEN success THEN 1.0 ELSE -1.0 END) quality FROM episodes "
                 "WHERE agent=? AND COALESCE(json_extract(payload,'$.kind'),'outcome')='outcome' GROUP BY target", (agent,))}
-            chosen, thoughts, reason = deliberate(needs, candidates, history, o.get('rates'))
+            chosen, thoughts, reason = deliberate(needs, candidates, history, o.get('rates'), traits)
             goal = GOALS.get(chosen['action'],'Orient') if chosen['action'] != 'search' else 'Search for ' + ('water' if chosen.get('need') == 'thirst' else 'food')
-            result = {'request_id':rid,'action':chosen['action'],'target':chosen['target'],'goal':goal,'reason':reason,'thoughts':thoughts,'expires_in':5}
+            result = {'request_id':rid,'decision_id':decision_id,'action':chosen['action'],'target':chosen['target'],'goal':goal,'reason':reason,'thoughts':thoughts,'expires_in':5}
             db.execute('INSERT INTO decisions VALUES (?,?,?,?)',(agent,rid,now,json.dumps(result)))
+            if executive is not None:
+                # Strategic state (goal hierarchy, plan, forecast, loop alerts) is
+                # Godot's; Python keeps a bounded history of it for analysis.
+                g = executive.get('goal')
+                gl = g.get('label', '') if isinstance(g, dict) and isinstance(g.get('label', ''), str) else ''
+                db.execute('INSERT OR REPLACE INTO executive VALUES (?,?,?,?,?,?)',(agent,rid,now,decision_id,gl[:120],json.dumps({**executive, 'traits': traits or {}})))
+                db.execute('DELETE FROM executive WHERE agent=? AND rowid NOT IN (SELECT rowid FROM executive WHERE agent=? ORDER BY at DESC, rowid DESC LIMIT ?)',(agent,agent,EXECUTIVE_KEEP))
             return {**result,'ack':ack}
 
     def memory(self, agent):
@@ -235,8 +272,11 @@ class Brain:
             episodes = []
             for r in db.execute("SELECT id,action,target,success,at,json_extract(payload,'$.kind') kind,json_extract(payload,'$.note') note FROM episodes WHERE agent=? ORDER BY rowid DESC LIMIT 30",(agent,)):
                 e = dict(r); e['kind'] = e['kind'] or 'outcome'; episodes.append(e)
-            counts = {t: db.execute(f'SELECT COUNT(*) FROM {t} WHERE agent=?',(agent,)).fetchone()[0] for t in ('episodes','places','decisions','observations')}
-            return { 'agent': agent, 'places':[dict(r) for r in db.execute('SELECT id,kind,x,y,available,last_seen FROM places WHERE agent=? ORDER BY id',(agent,))], 'episodes':episodes, 'counts':counts }
+            counts = {t: db.execute(f'SELECT COUNT(*) FROM {t} WHERE agent=?',(agent,)).fetchone()[0] for t in ('episodes','places','decisions','observations','executive')}
+            last = db.execute('SELECT payload FROM executive WHERE agent=? ORDER BY at DESC, rowid DESC LIMIT 1',(agent,)).fetchone()
+            goals = [dict(r) for r in db.execute('SELECT goal, COUNT(*) n FROM executive WHERE agent=? AND goal <> ? GROUP BY goal ORDER BY n DESC LIMIT 8',(agent,''))]
+            return { 'agent': agent, 'places':[dict(r) for r in db.execute('SELECT id,kind,x,y,available,last_seen FROM places WHERE agent=? ORDER BY id',(agent,))], 'episodes':episodes, 'counts':counts,
+                     'executive': json.loads(last['payload']) if last else None, 'goal_history': goals }
 
 def handler_for(brain):
     from urllib.parse import urlparse, parse_qs

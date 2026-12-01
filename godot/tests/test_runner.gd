@@ -9,7 +9,7 @@ extends Node
 const WORLD := preload("res://scenes/world/world.tscn")
 
 ## Fewer recorded checks than this means a test section crashed part-way.
-const EXPECTED_MIN_CHECKS := 100
+const EXPECTED_MIN_CHECKS := 175
 
 var results: Array = []
 var survival_minutes := 20.0
@@ -61,6 +61,13 @@ func _run() -> void:
 	await test_day_and_night()
 	await test_finite_and_renewable()
 	test_progress()
+	await test_deadlock_regression()
+	await test_executive()
+	test_planner()
+	await test_forecast()
+	await test_traits()
+	await test_water_mechanics()
+	test_health()
 	await test_survival()
 	if results.size() < EXPECTED_MIN_CHECKS:
 		check("all test sections ran", false, "only %d checks recorded; a test crashed" % results.size())
@@ -548,6 +555,363 @@ func test_progress() -> void:
 	check("scarcity raises the priority of growing food", not patch_idea.is_empty() and float(patch_idea[0].priority) > 20.0)
 
 
+## --- v0.3 cognition: deadlock regression, executive, planner, forecast, traits, water ---
+
+func _sim(w: World, seconds: float) -> void:
+	for i in int(seconds * 60.0 / maxf(w.speed, 0.25)):
+		await get_tree().physics_frame
+
+
+func _abandons(agent: EchoAgent) -> Array:
+	var events: Array = []
+	agent.action_finished.connect(func(_a, act, ok, note): events.append([act, ok, str(note)]))
+	return events
+
+
+## The v0.2 livelock: hunger and thirst both critical, every relief abandoned
+## for the other need. The rule itself, a fresh scenario, and the user's
+## actual stuck save (tests/fixtures/deadlock_save.json, 34,650 abandon loops).
+func test_deadlock_regression() -> void:
+	var ex := Executive.new()
+	var both := {"hunger": 100.0, "thirst": 100.0, "energy": 0.0}
+	check("relief for one critical need is never abandoned for the other",
+		ex.should_interrupt({"action": "drink", "target": "p"}, both, 0.0) == "" and ex.should_interrupt({"action": "eat", "target": "b"}, both, 0.0) == "")
+	check("an action that relieves no critical need is still interrupted",
+		ex.should_interrupt({"action": "rest", "target": "self"}, both, 0.0) != "" and ex.should_interrupt({"action": "drink", "target": "p"}, {"hunger": 95.0, "thirst": 20.0}, 0.0) == "hunger")
+	check("searching for the critical need is not interrupted", ex.should_interrupt({"action": "search", "need": "hunger"}, both, 0.0) == "")
+	# Fresh world, both needs at the limit and no energy.
+	var w := await _spawn_world()
+	var agent := w.primary_agent()
+	agent.needs.load_values({"hunger": 100, "thirst": 100, "energy": 0, "curiosity": 50})
+	var events := _abandons(agent)
+	w.set_speed(8.0)
+	await _sim(w, 150.0)
+	var drank := events.filter(func(e): return e[0] == "drink" and e[1]).size()
+	var ate := events.filter(func(e): return e[0] == "eat" and e[1]).size()
+	var relief_abandoned := events.filter(func(e): return str(e[2]).begins_with("Abandoned drink") or str(e[2]).begins_with("Abandoned eat")).size()
+	check("starving and parched at once, the agent drinks and eats", drank > 0 and ate > 0 and relief_abandoned == 0, "%d drinks, %d meals, %d relief abandoned; %s" % [drank, ate, relief_abandoned, agent.needs.snapshot()])
+	await _free_world(w)
+	# The user's deadlocked save.
+	var path := ProjectSettings.globalize_path("res://").path_join("../tests/fixtures/deadlock_save.json")
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	check("deadlock fixture loads", data is Dictionary and data.has("agents"), path)
+	if not data is Dictionary:
+		return
+	var w2 := await _spawn_world()
+	SaveManager.apply(w2, data)
+	var a2 := w2.primary_agent()
+	var stuck_needs := a2.needs.snapshot()
+	var cands := a2.build_candidates()
+	check("live food is offered even when the nearest bushes are dead", cands.any(func(c): return c.action == "eat" and c.kind == "berry_bush"),
+		"%d candidates: %s" % [cands.size(), str(cands.map(func(c): return c.action)).substr(0, 200)])
+	var events2 := _abandons(a2)
+	w2.set_speed(8.0)
+	await _sim(w2, 240.0)
+	var d2 := events2.filter(func(e): return e[0] == "drink" and e[1]).size()
+	var e2 := events2.filter(func(e): return e[0] == "eat" and e[1]).size()
+	var ab2 := events2.filter(func(e): return str(e[2]).begins_with("Abandoned")).size()
+	check("the deadlocked save recovers: drinks and eats again", d2 > 0 and e2 > 0, "%d drinks, %d meals in 240 s" % [d2, e2])
+	check("the deadlocked save no longer thrashes", ab2 <= 3, "%d abandoned of %d outcomes (was 34,650 loops)" % [ab2, events2.size()])
+	check("needs come back under control after the deadlock", float(a2.needs.values.thirst) < 90.0 and float(a2.needs.values.hunger) < 90.0,
+		"from %s to %s" % [stuck_needs, a2.needs.snapshot()])
+	await _free_world(w2)
+
+
+func test_executive() -> void:
+	var w := await _spawn_world()
+	var agent := w.primary_agent()
+	agent.set_physics_process(false)
+	var ex := agent.executive
+	var info := {"action": "eat", "target": "b1", "success": false, "code": "depleted", "label": "eat at the bush", "tile": Vector2i(1, 1)}
+	ex.on_outcome(agent, info)
+	check("a depleted target is set aside at once", ex.is_blocked("eat", "b1", w.elapsed) and ex.is_blocked("gather", "b1", w.elapsed))
+	ex.on_perceive("b1", {"available": true, "quantity": 2.0}, {}, w.elapsed)
+	check("seeing it replenished lifts the blacklist", not ex.is_blocked("eat", "b1", w.elapsed))
+	var n := agent.traits.fail_threshold()
+	for i in n:
+		ex.on_outcome(agent, {"action": "inspect", "target": "r1", "success": false, "code": "failed", "tile": Vector2i(i * 3, 0)})
+	check("repeated generic failure blacklists after the trait threshold", ex.is_blocked("inspect", "r1", w.elapsed), "threshold %d" % n)
+	w.elapsed += 1000.0
+	ex.think(agent)
+	check("blacklist entries expire", not ex.is_blocked("inspect", "r1", w.elapsed))
+	ex.on_outcome(agent, {"action": "drink", "target": "p9", "success": false, "code": "unreachable", "tile": Vector2i(9, 9)})
+	check("an unreachable target is set aside", ex.is_blocked("drink", "p9", w.elapsed))
+	w.nav.block([Vector2i(0, 0)])
+	ex.on_nav_revision(w.nav.revision)
+	check("a change in the terrain lets it be tried again", not ex.is_blocked("drink", "p9", w.elapsed))
+	# Interrupt thrash -> hold.
+	for i in Executive.INTERRUPT_LIMIT:
+		ex.on_outcome(agent, {"action": "rest", "target": "self", "success": false, "code": "interrupted", "need": "thirst", "tile": Vector2i.ZERO})
+	check("an interrupt loop is detected and interrupting is suspended",
+		ex.alerts.any(func(a): return a.type == "interrupt_loop") and ex.should_interrupt({"action": "rest"}, {"thirst": 99.0, "hunger": 10.0}, w.elapsed) == "")
+	var cands := agent.build_candidates()
+	check("after an interrupt the critical need's relief is favoured", cands.any(func(c): return c.action == "drink" and float(c.get("goal_bonus", 0.0)) >= Executive.COMMIT_BONUS) or not cands.any(func(c): return c.action == "drink"))
+	# Stall -> exploration fallback.
+	for i in Executive.STALL_OUTCOMES:
+		ex.on_outcome(agent, {"action": "gather", "target": "t%d" % i, "success": false, "code": "failed", "tile": Vector2i(i * 4, 2)})
+	check("a run of failures is detected as a stall", ex.alerts.any(func(a): return a.type == "stall"))
+	var fb := agent.build_candidates().filter(func(c): return c.action == "explore")
+	check("a stall falls back to exploring, not random motion", not fb.is_empty() and fb.all(func(c): return float(c.get("goal_bonus", 0.0)) >= Executive.FALLBACK_BONUS))
+	# Intentional rest is not a deadlock.
+	var ex2 := Executive.new(agent.traits)
+	for i in 14:
+		ex2.on_outcome(agent, {"action": "rest", "target": "self", "success": true, "code": "ok", "tile": Vector2i(5, 5)})
+	check("resting in one place is not mistaken for a deadlock", ex2.alerts.is_empty())
+	# Oscillation between two goals -> lock.
+	var ex3 := Executive.new(agent.traits)
+	for i in 4:
+		ex3._switches.append([w.elapsed - 10.0 + i, "a" if i % 2 == 0 else "b"])
+	ex3._detect_oscillation(null, w.elapsed)
+	check("switching back and forth between goals is caught", ex3._lock_until > w.elapsed)
+	# Decision ids are unique and reach the journal.
+	var id1 := ex.new_decision_id("echo-01")
+	var id2 := ex.new_decision_id("echo-01")
+	agent.decision_id = id2
+	var e := agent.journal.record("outcome", "rest", "self", true, "x", agent.context())
+	check("decisions have unique ids that link to outcomes", id1 != id2 and str(e.get("decision", "")) == id2, "%s %s" % [id1, id2])
+	# Persistence.
+	ex.on_outcome(agent, info)
+	var ex4 := Executive.new()
+	ex4.apply_save(JSON.parse_string(JSON.stringify(ex.to_save())))
+	check("executive state persists (blacklist, alerts, stats)", ex4.is_blocked("eat", "b1", w.elapsed) and ex4.alerts.size() == ex.alerts.size() and int(ex4.stats.loops) == int(ex.stats.loops))
+	await _free_world(w)
+
+
+func test_planner() -> void:
+	var base := {"thirst_ok": 0, "hunger_ok": 1, "water": 0, "water_cap": 0, "berries": 0, "berries_cap": 3, "canteen": 0, "barrel": 0,
+		"patch": 0, "know_water": 1, "know_food": 1, "know_trees": 3, "know_rocks": 2, "slot": "", "unexplored": 1, "explored_more": 0}
+	var ctx := {"dist": {"water": 30.0, "food": 8.0, "trees": 4.0, "rocks": 6.0, "home": 2.0}, "material_weight": 1.0, "step_cost": 1.5, "search_time": 80.0}
+	var quench := {"key": "quench", "alts": [{"thirst_ok": [">=", 1]}]}
+	var r := Planner.plan(quench, base, ctx, {"depth": 5, "budget": 300, "alternatives": 1})
+	check("planner: thirsty with known water -> drink", r.ok and r.steps == ["drink_source"], str(r.steps))
+	var carried := base.duplicate()
+	carried.canteen = 1
+	carried.water = 2
+	carried.water_cap = 3
+	r = Planner.plan(quench, carried, ctx, {"depth": 5, "budget": 300, "alternatives": 1})
+	check("planner: far pond, full canteen -> drink what I carry", r.ok and r.steps == ["drink_carried"], str(r.steps))
+	var reliable := {"key": "water_reliable", "alts": [{"canteen": [">=", 1], "water": [">=", 2]}]}
+	var s2 := base.duplicate()
+	s2.water_cap = 3
+	r = Planner.plan(reliable, s2, ctx, {"depth": 6, "budget": 400, "alternatives": 1})
+	check("planner chains steps: make a canteen, then fill it", r.ok and r.steps == ["craft_canteen", "fill_canteen"], "%s cost %.1f" % [r.steps, r.cost])
+	r = Planner.plan(reliable, s2, ctx, {"depth": 1, "budget": 400, "alternatives": 1})
+	check("planning depth bounds the search", not r.ok, str(r.considered))
+	r = Planner.plan(reliable, s2, ctx, {"depth": 6, "budget": 1, "alternatives": 1})
+	check("the node budget bounds the search", not r.ok and str(r.considered[0].reason) == "node budget exhausted", str(r.considered))
+	var multi := {"key": "water_reliable", "alts": [{"barrel": [">=", 1]}, {"canteen": [">=", 1], "water": [">=", 2]}, {"know_water": [">=", 2]}]}
+	var r1 := Planner.plan(multi, s2, ctx, {"depth": 6, "budget": 400, "alternatives": 1})
+	var r3 := Planner.plan(multi, s2, ctx, {"depth": 6, "budget": 400, "alternatives": 3})
+	check("creativity: more formulations are weighed", r1.considered.size() == 1 and r3.considered.size() == 3 and float(r3.cost) <= float(r1.cost), "%s vs %s" % [r1.steps, r3.steps])
+	var banned := Planner.plan(multi, s2, ctx, {"depth": 6, "budget": 400, "alternatives": 3, "banned": {"build_barrel": true, "craft_canteen": true}})
+	check("a banned strategy yields an alternative plan", banned.ok and not (banned.steps as Array).has("build_barrel") and not (banned.steps as Array).has("craft_canteen"), str(banned.steps))
+	var busy := s2.duplicate()
+	busy.slot = "campfire"
+	r = Planner.plan({"key": "x", "alts": [{"barrel": [">=", 1]}]}, busy, ctx, {"depth": 6, "budget": 400, "alternatives": 1})
+	check("one project at a time: a busy slot blocks another build", not r.ok)
+	var none := base.duplicate()
+	none.know_water = 0
+	none.unexplored = 0
+	r = Planner.plan(quench, none, ctx, {"depth": 6, "budget": 400, "alternatives": 1})
+	check("no known water and nothing left to explore: no plan is invented", not r.ok)
+	var t0 := Time.get_ticks_usec()
+	for i in 20:
+		Planner.plan(multi, s2, ctx, {"depth": 9, "budget": 600, "alternatives": 4})
+	var per := (Time.get_ticks_usec() - t0) / 20.0
+	check("planning is fast enough to run every decision", per < 8000.0, "%.0f us per plan" % per)
+	check("plan steps map onto offered candidates", Planner.matches("fill_canteen", {"action": "fill", "target": "p"}, "")
+		and Planner.matches("craft_canteen", {"action": "plan", "target": "idea:canteen"}, "")
+		and Planner.matches("craft_canteen", {"action": "gather", "plan": true, "resource": "wood"}, "canteen")
+		and not Planner.matches("drink_carried", {"action": "drink", "target": "pond", "kind": "water"}, ""))
+
+
+func test_forecast() -> void:
+	var beliefs := {"p": {"kind": "water", "x": 2, "y": 2, "quantity": 10.0, "capacity": 24.0, "available": true, "last_seen": 0.0, "yield_left": -1.0}}
+	var f: Dictionary = Forecast.compute({"now": 0.0, "here": Vector2i(0, 0), "home": Vector2i(0, 0), "beliefs": beliefs, "carried": {}, "regen": {}, "horizon": 600.0}).water
+	check("forecast: a shrinking pond near home is short", f.status == "short" and absf(float(f.ttd_local) - 10.0 / 1.05 * 60.0) < 2.0, str(f))
+	var f2: Dictionary = Forecast.compute({"now": 0.0, "here": Vector2i(0, 0), "home": Vector2i(0, 0), "beliefs": beliefs, "carried": {}, "regen": {"water": 2.0}, "horizon": 600.0}).water
+	check("forecast: observed regrowth makes it sustainable", f2.status == "secure" and float(f2.ttd_local) < 0.0, str(f2))
+	var f3: Dictionary = Forecast.compute({"now": 3000.0, "here": Vector2i(0, 0), "home": Vector2i(0, 0), "beliefs": beliefs, "carried": {}, "regen": {}, "horizon": 600.0}).water
+	check("forecast: old sightings carry less confidence", float(f3.confidence) < 0.1 and float(f3.local) < float(f.local), str(f3))
+	var far := {"p": {"kind": "water", "x": 30, "y": 0, "quantity": 60.0, "capacity": 60.0, "available": true, "last_seen": 0.0, "yield_left": -1.0}}
+	var f4: Dictionary = Forecast.compute({"now": 0.0, "here": Vector2i(0, 0), "home": Vector2i(0, 0), "beliefs": far, "carried": {}, "regen": {"water": 2.0}, "horizon": 600.0}).water
+	check("forecast: plentiful but distant water is 'far'", f4.status == "far", str(f4))
+	var dead := {"b": {"kind": "berry_bush", "x": 1, "y": 1, "quantity": 0.0, "capacity": 3.0, "available": false, "exhausted": true, "last_seen": 0.0, "yield_left": 0.0}}
+	check("forecast: only dead bushes means no food", Forecast.compute({"now": 0.0, "here": Vector2i.ZERO, "home": Vector2i.ZERO, "beliefs": dead}).food.status == "none")
+	# Proactive: the executive raises a water goal while thirst is still low.
+	var w := await _spawn_world()
+	var agent := w.primary_agent()
+	agent.set_physics_process(false)
+	agent.needs.load_values({"hunger": 20, "thirst": 30, "energy": 90, "curiosity": 40})
+	var pond := w.get_object("spawn_clearing/pond") as WaterSource
+	pond.quantity = 4.0
+	agent.sense()
+	for id in agent.known.keys():
+		if agent.known[id].get("kind", "") == "water" and id != pond.object_id:
+			agent.known.erase(id)
+	agent.executive.think(agent)
+	var keys: Array = agent.executive.goals.map(func(g): return g.key)
+	check("scarcity is foreseen: a water goal forms before thirst is pressing", keys.has("water_reliable") and not keys.has("quench"),
+		"%s; forecast %s" % [keys, agent.executive.forecast.get("water", {})])
+	check("the forecast-driven goal has a multi-step or exploratory plan", agent.executive.active.get("key", "") != "" and not agent.executive.step.is_empty(),
+		"%s: %s" % [agent.executive.active.get("label", ""), agent.executive.plan_text(agent.executive.plan)])
+	await _free_world(w)
+
+
+func test_traits() -> void:
+	var t := Traits.new()
+	var before := t.v("curiosity")
+	for i in 100:
+		t.develop("curiosity", 0.05, "test")
+	check("traits are bounded by their drift cap", absf(t.v("curiosity") - minf(Traits.MAX, before + Traits.DRIFT_CAP)) < 0.0001, "%.3f" % t.v("curiosity"))
+	var lo := Traits.new()
+	var hi := Traits.new()
+	for k in Traits.KEYS:
+		lo.values[k] = 0.1
+		hi.values[k] = 0.9
+	check("curiosity sets how many frontiers are considered", lo.frontier_count() == 1 and hi.frontier_count() == 3)
+	check("adaptability lowers the failures tolerated", Traits.new().fail_threshold() >= 2 and _with(Traits.new(), "adaptability", 0.95).fail_threshold() < _with(Traits.new(), "adaptability", 0.05).fail_threshold())
+	check("planning sets depth and budget", hi.plan_depth() > lo.plan_depth() and hi.node_budget() > lo.node_budget())
+	check("creativity sets alternatives weighed", hi.alternatives() == 4 and lo.alternatives() == 1)
+	check("risk tolerance scales foreseen risk", is_equal_approx(Deliberation.risk_scale({"risk_tolerance": 0.5}), 1.0) and Deliberation.risk_scale({"risk_tolerance": 0.9}) < Deliberation.risk_scale({"risk_tolerance": 0.1}))
+	check("self-preservation raises survival goals earlier", hi.immediate_threshold() < lo.immediate_threshold() and hi.forecast_horizon() > lo.forecast_horizon())
+	check("persistence strengthens commitment", hi.goal_weight() > lo.goal_weight() and hi.hysteresis() > lo.hysteresis() and hi.strategy_patience() >= lo.strategy_patience())
+	check("resourcefulness and patience change plan costs", hi.material_weight() < lo.material_weight() and hi.step_cost() < lo.step_cost())
+	check("learning speeds up trait change and trust", hi.trust_rate() > lo.trust_rate())
+	var w := await _spawn_world()
+	var agent := w.primary_agent()
+	agent.set_physics_process(false)
+	agent.traits.values.curiosity = 0.1
+	var few := agent.build_candidates().filter(func(c): return c.action == "explore").size()
+	agent.traits.values.curiosity = 0.9
+	var many := agent.build_candidates().filter(func(c): return c.action == "explore").size()
+	check("a curious character is offered more places to explore", few <= 1 and many >= 2, "%d vs %d" % [few, many])
+	var ex := agent.build_candidates().filter(func(c): return c.action == "explore")
+	check("curiosity raises the appeal of exploring", not ex.is_empty() and float(ex[0].affordance) > 1.0)
+	agent.traits.develop("planning", 0.05, "test", 1.0)
+	var path := "user://test_traits.json"
+	SaveManager.write(path, SaveManager.capture(w))
+	var saved := agent.traits.values.duplicate()
+	await _free_world(w)
+	var w2 := await _spawn_world()
+	SaveManager.apply(w2, SaveManager.read(path))
+	var t2 := w2.primary_agent().traits
+	check("traits and their history persist", absf(t2.v("planning") - float(saved.planning)) < 0.0001 and not t2.history.is_empty())
+	await _free_world(w2)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+static func _with(t: Traits, k: String, v: float) -> Traits:
+	t.values[k] = v
+	return t
+
+
+func test_water_mechanics() -> void:
+	var w := await _spawn_world()
+	var agent := w.primary_agent()
+	agent.set_physics_process(false)
+	var pond := w.get_object("spawn_clearing/pond") as WaterSource
+	check("a pond holds a finite amount of water", is_equal_approx(pond.capacity, pond.footprint.x * pond.footprint.y * WaterSource.LEVEL_PER_TILE) and pond.quantity == pond.capacity, "%.0f" % pond.capacity)
+	var start := pond.quantity
+	pond.perform("drink", agent)
+	check("drinking lowers the level", is_equal_approx(pond.quantity, start - 1.0))
+	pond.quantity = 0.4
+	var r := pond.perform("drink", agent)
+	check("a dry pond refuses and says why", not r.success and str(r.get("code", "")) == "depleted" and not pond.available())
+	World.raining = false
+	pond.simulate(60.0)
+	var seep := pond.quantity - 0.4
+	World.raining = true
+	var q0 := pond.quantity
+	pond.simulate(60.0)
+	World.raining = false
+	check("seepage refills slowly, rain refills faster", seep > 0.0 and pond.quantity - q0 > seep * 3.0, "seep %.2f/min, rain %.2f/min" % [seep, pond.quantity - q0])
+	var rainy := 0
+	for i in 400:
+		w.elapsed = i * World.RAIN_PERIOD + 1.0
+		rainy += 1 if w.is_raining() else 0
+	w.elapsed = 0.0
+	check("rain comes and goes about as often as intended", rainy > 40 and rainy < 130, "%d of 400 windows" % rainy)
+	agent.sense()
+	check("the agent perceives the water level", float(agent.known.get(pond.object_id, {}).get("capacity", 0.0)) > 0.0)
+	# Canteen: craft, fill, drink.
+	agent.project = {"bp": "canteen", "started": 0.0}
+	agent.inventory.wood = 2
+	agent.action = {"action": "craft", "target": "project:canteen"}
+	agent._complete()
+	check("a canteen can be crafted from wood", agent.tools.has("canteen") and agent.carry_cap("water") == EchoAgent.CANTEEN_CAP)
+	pond.quantity = pond.capacity
+	agent.sense()
+	var fills: Array = agent.build_candidates().filter(func(c): return c.action == "fill")
+	check("with a canteen the agent is offered to fill it", not fills.is_empty(), str(fills.size()))
+	agent.action = {"action": "fill", "target": pond.object_id, "kind": "water"}
+	agent._target = pond
+	agent._complete()
+	check("filling carries water away from the pond", agent.inventory.water == EchoAgent.CANTEEN_CAP and pond.quantity == pond.capacity - EchoAgent.CANTEEN_CAP)
+	var canteen_drink: Array = agent.build_candidates().filter(func(c): return c.action == "drink" and c.target == "canteen")
+	check("carried water is offered as a drink", canteen_drink.size() == 1)
+	agent.needs.values.thirst = 70.0
+	agent.action = {"action": "drink", "target": "canteen"}
+	agent._complete()
+	check("drinking from the canteen relieves thirst", agent.inventory.water == EchoAgent.CANTEEN_CAP - 1 and agent.needs.values.thirst < 30.0)
+	# Rain barrel: build, fill with rain, drink.
+	agent.project = {}
+	var site := w.start_site("rain_barrel", agent._choose_site("rain_barrel", {}))
+	check("a rain barrel can be sited near home", site != null)
+	if site != null:
+		agent.project = {"bp": "rain_barrel", "site": site.object_id, "started": 0.0}
+		var sid := site.object_id
+		for i in 8:
+			if w.get_object(sid) == null:
+				break
+			agent.inventory.wood = 4
+			agent.inventory.stone = 1
+			agent.action = {"action": "build", "target": sid, "kind": "site", "distance": 0}
+			agent._target = site
+			agent._complete()
+		var barrels: Array = w.interactables().filter(func(o): return o is RainBarrel)
+		check("building finishes a rain barrel", barrels.size() == 1 and int(agent.built_counts.get("rain_barrel", 0)) == 1)
+		if not barrels.is_empty():
+			var b: RainBarrel = barrels[0]
+			b.simulate(60.0)
+			check("an empty barrel stays empty without rain", b.quantity == 0.0 and not b.available())
+			World.raining = true
+			b.simulate(120.0)
+			World.raining = false
+			check("rain fills the barrel", b.available() and b.quantity <= RainBarrel.CAPACITY, "%.1f" % b.quantity)
+			check("the barrel can be drunk from", b.perform("drink", agent).success)
+			pond.quantity = 7.0
+			var path := "user://test_water.json"
+			SaveManager.write(path, SaveManager.capture(w))
+			var ids := [b.object_id, b.quantity]
+			await _free_world(w)
+			var w2 := await _spawn_world()
+			SaveManager.apply(w2, SaveManager.read(path))
+			var b2 := w2.get_object(ids[0]) as RainBarrel
+			var p2 := w2.get_object("spawn_clearing/pond") as WaterSource
+			check("water levels persist (pond and barrel)", b2 != null and absf(b2.quantity - float(ids[1])) < 0.01 and absf(p2.quantity - 7.0) < 0.01)
+			var old := {"times_used": 3, "size": [2, 2]}
+			p2.apply_save(old)
+			check("saves from before finite water load as full ponds", p2.quantity == p2.capacity)
+			check("the canteen and carried water persist", w2.primary_agent().tools.has("canteen") and w2.primary_agent().inventory.water == EchoAgent.CANTEEN_CAP - 1)
+			await _free_world(w2)
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+			return
+	await _free_world(w)
+
+
+## Health: neglect has a cost that slows the body but does not end the run.
+func test_health() -> void:
+	var n := Needs.new()
+	n.load_values({"hunger": 100, "thirst": 100, "energy": 0})
+	n.tick(10.0, false)
+	check("neglect costs health", float(n.values.health) < 100.0 - 5.0 and n.vitality() < 1.0, "%.1f" % n.values.health)
+	n.load_values({"hunger": 10, "thirst": 10, "energy": 80})
+	var h := float(n.values.health)
+	n.tick(10.0, false)
+	check("health recovers when needs are met", float(n.values.health) > h)
+
+
 func _free_tile(w: World, around: Vector2i, min_d: float) -> Vector2i:
 	for r in range(int(min_d), 20):
 		for y in range(around.y - r, around.y + r + 1):
@@ -576,6 +940,15 @@ func test_survival() -> void:
 	var prev := agent.global_position
 	var start_seen := agent.explored_fraction()
 	agent.action_finished.connect(func(_a, act, ok, _n): outcomes["%s:%s" % [act, ok]] = int(outcomes.get("%s:%s" % [act, ok], 0)) + 1)
+	var abandoned := [0]
+	var total := [0]
+	var worst_run := [0, 0]
+	agent.action_finished.connect(func(_a, _act, ok, n):
+		total[0] += 1
+		if str(n).begins_with("Abandoned"):
+			abandoned[0] += 1
+		worst_run[1] = 0 if ok else worst_run[1] + 1
+		worst_run[0] = maxi(worst_run[0], worst_run[1]))
 	for f in frames:
 		await get_tree().physics_frame
 		var p := agent.global_position
@@ -600,6 +973,12 @@ func test_survival() -> void:
 	print("  peaks: hunger %.0f thirst %.0f min energy %.0f; explored %.0f%% -> %.0f%%; regions %s" % [max_need.hunger, max_need.thirst, min_energy, start_seen * 100, agent.explored_fraction() * 100, agent.visited_regions.keys()])
 	print("  animations: %s" % [anims.keys()])
 	print("  cognition: %d python / %d local decisions, status '%s', %d events queued" % [agent.mind.decisions_remote, agent.mind.decisions_local, agent.mind.status, agent.journal.outbox.size()])
+	var exs := agent.executive.stats
+	print("  executive: %s; goal %s; water %s; food %s; health %.0f" % [exs, agent.executive.active.get("label", "-"), Forecast.describe("water", agent.executive.forecast.get("water", {})), Forecast.describe("food", agent.executive.forecast.get("food", {})), agent.needs.values.health])
+	check("no behavioural livelock: few abandoned actions", abandoned[0] <= maxi(3, total[0] / 20), "%d abandoned of %d outcomes" % [abandoned[0], total[0]])
+	check("never fails many times in a row", worst_run[0] < Executive.STALL_OUTCOMES + 3, "longest failure run %d" % worst_run[0])
+	check("the executive set itself goals", int(exs.decisions) > 0 and int(exs.replans) > 0, str(exs))
+	check("production stays proportionate (no endless planting)", int(agent.built_counts.get("berry_patch", 0)) <= Executive.PATCH_TARGET + 4, str(agent.built_counts))
 	check("agent never enters an obstacle cell", inside_obstacle == 0, "%d frames" % inside_obstacle)
 	check("agent never teleports", max_step <= limit, "max step %.1f px (limit %.1f)" % [max_step, limit])
 	check("hunger kept below starvation", max_need.hunger < 100.0, "peak %.0f" % max_need.hunger)
