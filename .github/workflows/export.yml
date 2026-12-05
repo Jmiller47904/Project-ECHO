@@ -1,0 +1,210 @@
+# Exports Project ECHO for Web, Windows, Linux and macOS with headless Godot,
+# then (optionally) publishes the builds. See docs/PUBLISHING.md.
+#
+#   push a tag v*        -> export, attach zips to the GitHub Release,
+#                           push to itch.io (if secrets set), deploy Pages (if enabled)
+#   workflow_dispatch    -> export + artifacts; itch/Pages only when ticked
+#   pull_request         -> export + artifacts only (verifies the build)
+name: Export & Publish
+
+on:
+  push:
+    tags: ["v*"]
+  # Export-only check on PRs that touch the game or the export setup
+  # (release, itch.io and Pages jobs never run for PRs).
+  pull_request:
+    paths:
+      - "godot/**"
+      - ".github/workflows/export.yml"
+  workflow_dispatch:
+    inputs:
+      push_itch:
+        description: "Push the builds to itch.io (needs BUTLER_API_KEY, ITCH_USER, ITCH_GAME)"
+        type: boolean
+        default: false
+      deploy_pages:
+        description: "Deploy the web build to GitHub Pages"
+        type: boolean
+        default: false
+
+env:
+  GODOT_VERSION: "4.7.2"     # must match the editor used for the project (see TEST_RESULTS.txt)
+  GODOT_STATUS: "stable"
+  PROJECT_DIR: godot
+
+permissions:
+  contents: read
+
+concurrency:
+  group: export-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  export:
+    name: Export builds
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the build version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-${GITHUB_SHA::7}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Godot and export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot-bin
+            ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.${{ env.GODOT_STATUS }}
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_STATUS }}-v1
+
+      - name: Install Godot ${{ env.GODOT_VERSION }} (headless) and templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          tag="${GODOT_VERSION}-${GODOT_STATUS}"
+          base="https://github.com/godotengine/godot-builds/releases/download/${tag}"
+          mkdir -p ~/godot-bin /tmp/godot
+          cd /tmp/godot
+          curl -fsSLO "${base}/Godot_v${tag}_linux.x86_64.zip"
+          curl -fsSLO "${base}/Godot_v${tag}_export_templates.tpz"
+          unzip -q "Godot_v${tag}_linux.x86_64.zip"
+          mv "Godot_v${tag}_linux.x86_64" ~/godot-bin/godot
+          tdir=~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_STATUS}
+          mkdir -p "$tdir"
+          # Only the templates our presets use (the full archive is ~1.3 GB).
+          unzip -oqj "Godot_v${tag}_export_templates.tpz" -d "$tdir" \
+            templates/version.txt templates/icudt_godot.dat \
+            templates/web_nothreads_release.zip templates/web_nothreads_debug.zip \
+            templates/linux_release.x86_64 templates/linux_debug.x86_64 \
+            'templates/windows_release_x86_64*.exe' 'templates/windows_debug_x86_64*.exe' \
+            templates/macos.zip
+          rm -rf /tmp/godot
+
+      - name: Import project
+        run: |
+          ~/godot-bin/godot --version
+          # First run imports assets into .godot/ (can exit non-zero on a cold cache; export re-checks).
+          ~/godot-bin/godot --headless --path "$PROJECT_DIR" --import || true
+
+      - name: Export
+        run: |
+          set -euo pipefail
+          mkdir -p build/web build/windows build/linux build/macos
+          for preset in "Web" "Windows Desktop" "Linux" "macOS"; do
+            echo "::group::Export $preset"
+            ~/godot-bin/godot --headless --path "$PROJECT_DIR" --export-release "$preset" 2>&1 | tee export.log
+            if grep -q "Project export for preset .* failed" export.log; then echo "::error::$preset export failed"; exit 1; fi
+            echo "::endgroup::"
+          done
+          test -f build/web/index.html && test -f build/web/index.wasm
+          test -f build/windows/ProjectECHO.exe
+          test -f build/linux/ProjectECHO.x86_64
+          test -f build/macos/ProjectECHO.zip
+          ls -la build/*
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          v="${{ steps.version.outputs.version }}"
+          mkdir -p dist
+          (cd build/web && zip -qr "../../dist/ProjectECHO-${v}-web.zip" .)
+          (cd build/windows && zip -qr "../../dist/ProjectECHO-${v}-windows.zip" .)
+          chmod +x build/linux/ProjectECHO.x86_64
+          tar -C build/linux -czf "dist/ProjectECHO-${v}-linux.tar.gz" .
+          cp build/macos/ProjectECHO.zip "dist/ProjectECHO-${v}-macos.zip"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: build/web, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: build/windows, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: build/linux, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: build/macos, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: dist, path: dist, if-no-files-found: error }
+
+  release:
+    name: Attach to GitHub Release
+    if: github.ref_type == 'tag'
+    needs: export
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+
+  itch:
+    name: Push to itch.io
+    if: github.ref_type == 'tag' || inputs.push_itch
+    needs: export
+    runs-on: ubuntu-latest
+    env:
+      BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+      ITCH_USER: ${{ secrets.ITCH_USER || vars.ITCH_USER }}
+      ITCH_GAME: ${{ secrets.ITCH_GAME || vars.ITCH_GAME }}
+    steps:
+      - name: Check itch.io configuration
+        id: cfg
+        run: |
+          if [[ -z "$BUTLER_API_KEY" || -z "$ITCH_USER" || -z "$ITCH_GAME" ]]; then
+            echo "::notice::itch.io upload skipped: set BUTLER_API_KEY, ITCH_USER and ITCH_GAME (see docs/PUBLISHING.md)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.cfg.outputs.enabled == 'true'
+        with: { path: build }
+      - name: Install butler
+        if: steps.cfg.outputs.enabled == 'true'
+        run: |
+          curl -fsSL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q butler.zip -d "$HOME/butler" && chmod +x "$HOME/butler/butler"
+          echo "$HOME/butler" >> "$GITHUB_PATH"
+      - name: Push channels
+        if: steps.cfg.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          butler -V
+          v="${{ needs.export.outputs.version }}"
+          chmod +x build/linux/ProjectECHO.x86_64
+          butler push build/web     "$ITCH_USER/$ITCH_GAME:html5"   --userversion "$v"
+          butler push build/windows "$ITCH_USER/$ITCH_GAME:windows" --userversion "$v"
+          butler push build/linux   "$ITCH_USER/$ITCH_GAME:linux"   --userversion "$v"
+          butler push build/macos/ProjectECHO.zip "$ITCH_USER/$ITCH_GAME:mac" --userversion "$v"
+
+  pages:
+    name: Deploy web build to GitHub Pages
+    # Opt-in: tick "deploy_pages" on a manual run, or set the repository
+    # variable DEPLOY_PAGES=true to deploy on every v* tag.
+    if: inputs.deploy_pages || (github.ref_type == 'tag' && vars.DEPLOY_PAGES == 'true')
+    needs: export
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: site }
+      - run: touch site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4

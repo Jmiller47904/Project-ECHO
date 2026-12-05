@@ -135,6 +135,11 @@ func _capture_and_quit(path: String) -> void:
 
 
 func _parse_args() -> void:
+	# Browser builds (itch.io, GitHub Pages) cannot reach a local Python
+	# service over plain HTTP from an HTTPS page, so they always run the
+	# built-in local policy instead of retrying a blocked connection.
+	if OS.has_feature("web"):
+		config.offline = true
 	for a in OS.get_cmdline_user_args():
 		var kv := a.trim_prefix("--").split("=", true, 1)
 		var k := kv[0]
