@@ -7,7 +7,10 @@ An artificial-life experiment in Godot: one autonomous agent, ECHO, lives on a p
 ![Version 0.3.0-dev](https://img.shields.io/badge/version-0.3.0--dev-orange)
 ![Platform: Windows](https://img.shields.io/badge/tested%20on-Windows-0078D6)
 
-**Download:** no builds yet. An [itch.io](https://itch.io) page is coming soon, and builds will also be attached to [GitHub Releases](https://github.com/Jmiller47904/Project-ECHO/releases). For now, [run it from source](#quickstart-windows).
+**Download:** no builds yet. An [itch.io](https://itch.io) page with a playable browser build is coming soon, along with Windows, Linux, and macOS downloads (also to be attached to [GitHub Releases](https://github.com/Jmiller47904/Project-ECHO/releases)). For now, [run it from source](#quickstart-windows).
+
+> [!NOTE]
+> **About the upcoming builds:** the browser build will always run offline. It doesn't use the optional Python cognition service, so ECHO relies on its built-in local policy (no long-term SQLite memory). macOS builds won't be notarized, so the first time you open one, right-click the app and choose **Open**.
 
 <!-- Screenshot placeholder: add docs/images/echo-observatory.png (the island with the observatory panel open) and uncomment the line below. -->
 <!-- ![ECHO gathering wood on the island while the observatory shows its needs and train of thought](docs/images/echo-observatory.png) -->
@@ -29,7 +32,7 @@ An artificial-life experiment in Godot: one autonomous agent, ECHO, lives on a p
 
 ## Quickstart (Windows)
 
-1. Install Godot **4.7** (standard build) and Python 3.10+.
+1. Install Godot **4.7** (standard build; 4.7.2 is the version used for exports) and Python 3.10+.
 2. Clone this repository:
    `git clone https://github.com/Jmiller47904/Project-ECHO.git`
 3. In PowerShell, from the repository root, start the cognition service and leave it running (optional; skip it to run offline):
