@@ -1,34 +1,45 @@
-# Project ECHO — artificial life prototype v0.3.0-dev
+# Project ECHO
 
-A local desktop artificial-life experiment. ECHO is an autonomous simulated
-agent living in a persistent woodland habitat. It perceives, remembers, and
-pursues its own needs. It is not a claim of consciousness. No cloud service,
-paid API or external Python package is needed.
+An artificial-life experiment in Godot: one autonomous agent, ECHO, lives on a persistent island, notices what it needs, remembers what it finds, and works out how to survive and then build a life. You watch; you can change the world, but you can't give it orders.
 
-> **Milestone status:** the v0.2 simulation, navigation, cognition, observatory
-> and tests are complete and passing, and the Tiny Swords art is integrated
-> (see [`godot/assets/tiny_swords/README.md`](godot/assets/tiny_swords/README.md)).
-> On top of it: critical deliberation, dreaming, construction (structures,
-> tools, paths and bridges) and, in v0.3, **adaptive cognition**: an
-> executive with a goal hierarchy, a GOAP planner, resource forecasting,
-> personality traits, finite rain-fed water and deadlock prevention. See
-> [`docs/COGNITION.md`](docs/COGNITION.md), which starts with the root cause of
-> the v0.2 hunger/thirst livelock.
+![Godot 4.7](https://img.shields.io/badge/Godot-4.7-478CBF?logo=godotengine&logoColor=white)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)
+![Version 0.3.0-dev](https://img.shields.io/badge/version-0.3.0--dev-orange)
+![Platform: Windows](https://img.shields.io/badge/tested%20on-Windows-0078D6)
 
-## Quick start (Windows)
+**Download:** no builds yet. An [itch.io](https://itch.io) page is coming soon, and builds will also be attached to [GitHub Releases](https://github.com/Jmiller47904/Project-ECHO/releases). For now, [run it from source](#quickstart-windows).
+
+<!-- Screenshot placeholder: add docs/images/echo-observatory.png (the island with the observatory panel open) and uncomment the line below. -->
+<!-- ![ECHO gathering wood on the island while the observatory shows its needs and train of thought](docs/images/echo-observatory.png) -->
+
+> ECHO is a simulation, not a claim of consciousness. It runs entirely on your machine: no cloud service, paid API, or third-party Python packages.
+
+## Features
+
+- **Needs-driven behavior**: hunger, thirst, energy, curiosity, and ambition on a 0–100 scale drive every decision.
+- **Perception and memory**: a limited sight radius, spatial memory that can go stale, and a journal of discoveries and outcomes.
+- **Planning (v0.3)**: an executive layer with a goal hierarchy, a bounded GOAP planner, resource forecasting, and deadlock/livelock prevention.
+- **Personality**: 11 bounded traits that change concrete parameters and drift slowly with experience.
+- **Critical thinking and dreaming**: ECHO weighs its top options, explains its reasoning as a visible train of thought, and turns repeated hardship into ideas while it sleeps.
+- **Building and crafting**: campfires, storage caches, houses, berry patches, saplings, rain barrels, canteens, tools (axe, pickaxe, basket), paths, and bridges.
+- **A living world**: a seeded 56×40-tile island with seven named regions, a day/night cycle, weather and rain, finite wild resources, and renewable planted ones.
+- **Observatory UI**: inspect objects and ECHO, toggle overlays (perception, path, beliefs, explored area), change speed, and place new objects.
+- **Works offline or online**: an optional local Python service adds persistent SQLite memory and a second decision policy. If it stops, ECHO keeps going on its built-in policy and syncs later.
+- **Save and restore**: autosave plus manual snapshots.
+
+## Quickstart (Windows)
 
 1. Install Godot **4.7** (standard build) and Python 3.10+.
-2. In PowerShell, from this `project_echo` folder, start the cognition service and leave it running:
+2. Clone this repository:
+   `git clone https://github.com/Jmiller47904/Project-ECHO.git`
+3. In PowerShell, from the repository root, start the cognition service and leave it running (optional; skip it to run offline):
    `py -3 server/cognition.py`
-3. In the Godot Project Manager, import `godot/project.godot` and press **F5**.
-4. The character starts on its own. The observatory shows *online* once Python
-   answers. Stop Python at any time and the agent keeps going on its local
-   policy, queueing memories until the service returns.
+4. In the Godot Project Manager, import `godot/project.godot` and press **F5**.
+5. ECHO starts on its own. The observatory shows *online* once Python answers. Stop Python at any time and the agent keeps going on its local policy, queueing memories until the service returns.
 
-Optional run flags (after `--`, e.g. in Project > Project Settings > Run or from
-the command line): `--offline`, `--fresh` (ignore saves), `--no-autosave`,
-`--seed=N`, `--python=http://host:port`, `--speed=N`,
-`--start-needs=hunger,thirst,energy,curiosity`.
+Optional run flags (after `--`, e.g. in Project > Project Settings > Run or from the command line): `--offline`, `--fresh` (ignore saves), `--no-autosave`, `--seed=N`, `--python=http://host:port`, `--speed=N`, `--start-needs=hunger,thirst,energy,curiosity`.
+
+The game has only been tested on Windows so far. Godot and the Python service are cross-platform, but the test script (`tools/run_all_tests.ps1`) is PowerShell.
 
 ## Observer controls
 
@@ -228,3 +239,16 @@ and next steps are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 The service is for trusted local use only: no authentication, no TLS, and the
 database has no retention limit.
+
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening a PR, run the Python and Godot test suites above and include the updated `TEST_RESULTS.txt` summary if behavior changes. Design notes live in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/COGNITION.md`](docs/COGNITION.md). Please don't commit the raw Tiny Swords pack; see the asset notes below.
+
+## Credits
+
+Art: **Tiny Swords by Pixel Frog** ([pixelfrog-assets.itch.io/tiny-swords](https://pixelfrog-assets.itch.io/tiny-swords)). Only the files the game uses are committed; the raw pack stays out of git. Sprites the pack doesn't include (berries, flowers, grass tufts, campfire ring, bridges) are drawn procedurally. See [`godot/assets/tiny_swords/README.md`](godot/assets/tiny_swords/README.md) for the mapping and terms.
+
+## License
+
+No license file has been added to this repository yet. Until one is chosen, all rights to the code are reserved by the author. The Tiny Swords art is covered by Pixel Frog's own terms, not by this repository's license.
