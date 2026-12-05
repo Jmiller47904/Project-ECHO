@@ -16,6 +16,7 @@ Export settings live in `godot/export_presets.cfg`:
 | Trigger | Export + artifacts | GitHub Release assets | itch.io | GitHub Pages |
 |---|---|---|---|---|
 | Push a tag `v*` (e.g. `v0.3.0`) | yes | yes (tags containing `-` become pre-releases) | yes, if secrets are set | only if repo variable `DEPLOY_PAGES=true` |
+| Pull request touching `godot/` or the workflow | yes | no | no | no |
 | Actions → Export & Publish → Run workflow | yes | no | if "push_itch" ticked | if "deploy_pages" ticked |
 
 If the itch.io secrets are missing, the itch job prints a notice and skips;

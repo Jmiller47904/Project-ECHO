@@ -4,11 +4,18 @@
 #   push a tag v*        -> export, attach zips to the GitHub Release,
 #                           push to itch.io (if secrets set), deploy Pages (if enabled)
 #   workflow_dispatch    -> export + artifacts; itch/Pages only when ticked
+#   pull_request         -> export + artifacts only (verifies the build)
 name: Export & Publish
 
 on:
   push:
     tags: ["v*"]
+  # Export-only check on PRs that touch the game or the export setup
+  # (release, itch.io and Pages jobs never run for PRs).
+  pull_request:
+    paths:
+      - "godot/**"
+      - ".github/workflows/export.yml"
   workflow_dispatch:
     inputs:
       push_itch:
